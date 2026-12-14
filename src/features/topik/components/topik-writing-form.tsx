@@ -65,11 +65,24 @@ export function TopikWritingForm({ examId, question, onBack, embedded = false }:
     const picked = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: false,
-      quality: 1,
+      quality: 0.85,
     });
     if (picked.canceled || !picked.assets[0]) return;
     setImageAsset(picked.assets[0]);
     setOcrError('');
+  }
+
+  function resolveImageSize(asset: ImagePicker.ImagePickerAsset): Promise<{ width: number; height: number }> {
+    if (asset.width > 0 && asset.height > 0) {
+      return Promise.resolve({ width: asset.width, height: asset.height });
+    }
+    return new Promise((resolve, reject) => {
+      Image.getSize(
+        asset.uri,
+        (width, height) => resolve({ width, height }),
+        () => reject(new Error('INVALID_IMAGE_DIMENSIONS')),
+      );
+    });
   }
 
   async function recognizeImage() {
@@ -81,9 +94,12 @@ export function TopikWritingForm({ examId, question, onBack, embedded = false }:
     setOcrError('');
     setOcrWarning(false);
     try {
+      const { width, height } = await resolveImageSize(imageAsset);
+      const rawType = (imageAsset.mimeType ?? 'image/jpeg').toLowerCase();
+      const type = rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+      const defaultName = type === 'image/png' ? 'writing.png' : type === 'image/webp' ? 'writing.webp' : 'writing.jpg';
+      const name = imageAsset.fileName ?? defaultName;
       const form = new FormData();
-      const name = imageAsset.fileName ?? 'writing.jpg';
-      const type = imageAsset.mimeType ?? 'image/jpeg';
       if (Platform.OS === 'web' && imageAsset.file) {
         form.append('image', imageAsset.file, name);
       } else {
@@ -91,9 +107,9 @@ export function TopikWritingForm({ examId, question, onBack, embedded = false }:
       }
       form.append('corners', JSON.stringify([
         [0, 0],
-        [imageAsset.width, 0],
-        [imageAsset.width, imageAsset.height],
-        [0, imageAsset.height],
+        [width, 0],
+        [width, height],
+        [0, height],
       ]));
       form.append('rows', '12');
       form.append('cols', '25');

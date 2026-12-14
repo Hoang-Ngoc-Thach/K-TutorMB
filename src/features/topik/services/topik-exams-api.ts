@@ -84,7 +84,15 @@ export function ocrWritingRequest(formData: FormData) {
 // Backend messages are English codes; the UI shows Vietnamese.
 export function getTopikErrorMessage(error: unknown) {
   if (!(error instanceof ApiError)) return 'Đã có lỗi xảy ra. Vui lòng thử lại.';
-  if (error.status === 0) return 'Không thể kết nối tới máy chủ. Vui lòng thử lại sau.';
+  if (error.status === 0) {
+    if (error.message === 'API_URL_MISSING') {
+      return 'Chưa cấu hình EXPO_PUBLIC_API_URL trong K-TutorMB/.env.';
+    }
+    return 'Không thể kết nối tới máy chủ. Kiểm tra backend (cổng 3000), Wi-Fi LAN, Windows Firewall và EXPO_PUBLIC_API_URL.';
+  }
+  if (error.status === 413) {
+    return 'Ảnh quá lớn (tối đa 10 MB). Vui lòng chọn ảnh có dung lượng nhỏ hơn.';
+  }
   if (error.status === 401) return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
   if (error.status === 403) return 'Bạn không có quyền thực hiện thao tác này.';
   if (error.status === 404 && error.message.includes('TOPIK_EXAM_NOT_FOUND')) {

@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
@@ -39,6 +40,49 @@ function normalizeMessage(message: unknown): string {
   return typeof message === "string" && message ? message : "Unknown error";
 }
 
+type RawResponse = {
+  ok: boolean;
+  status: number;
+  payload: Record<string, unknown> | null;
+};
+
+// Expo 58's global fetch rejects React Native `{ uri, name, type }` FormData parts;
+// XMLHttpRequest delegates to RCTNetworking, which handles native multipart uploads directly.
+function uploadFormDataNative(
+  url: string,
+  method: string,
+  headers: Record<string, string>,
+  formData: FormData,
+): Promise<RawResponse> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.timeout = 120000;
+    for (const [key, value] of Object.entries(headers)) {
+      if (key.toLowerCase() !== "content-type") {
+        xhr.setRequestHeader(key, value);
+      }
+    }
+    xhr.onload = () => {
+      let payload: Record<string, unknown> | null = null;
+      try {
+        payload = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        payload = null;
+      }
+      resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        status: xhr.status,
+        payload,
+      });
+    };
+    xhr.onerror = () => reject(new Error("XMLHttpRequest network error"));
+    xhr.ontimeout = () => reject(new Error("XMLHttpRequest timeout"));
+    xhr.onabort = () => reject(new Error("XMLHttpRequest aborted"));
+    xhr.send(formData);
+  });
+}
+
 // Returns the unwrapped `data` of the backend envelope, throws ApiError otherwise.
 export async function apiFetch<T>(
   path: string,
@@ -52,36 +96,42 @@ export async function apiFetch<T>(
   if (body !== undefined && !isFormData) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  let response: Response;
+  let result: RawResponse;
   try {
-    response = await fetch(`${BASE_URL}${path}`, {
-      method,
-      headers,
-      body:
-        body === undefined
-          ? undefined
-          : isFormData
-            ? body as FormData
-            : JSON.stringify(body),
-    });
-  } catch {
-    throw new ApiError(0, "NETWORK_ERROR");
+    if (isFormData && Platform.OS !== "web") {
+      result = await uploadFormDataNative(`${BASE_URL}${path}`, method, headers, body as FormData);
+    } else {
+      const response = await fetch(`${BASE_URL}${path}`, {
+        method,
+        headers,
+        body:
+          body === undefined
+            ? undefined
+            : isFormData
+              ? (body as FormData)
+              : JSON.stringify(body),
+      });
+      const payload = await response.json().catch(() => null);
+      result = { ok: response.ok, status: response.status, payload };
+    }
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    if (__DEV__) console.warn(`[apiFetch] ${method} ${BASE_URL}${path} failed:`, detail);
+    throw new ApiError(0, "NETWORK_ERROR", detail);
   }
 
-  const payload = await response.json().catch(() => null);
-
-  if (!response.ok) {
+  if (!result.ok) {
     // An authenticated request got 401: the token is expired or invalid.
-    if (response.status === 401 && token) {
+    if (result.status === 401 && token) {
       await SecureStore.deleteItemAsync(TOKEN_KEY);
       unauthorizedListeners.forEach((listener) => listener());
     }
     throw new ApiError(
-      response.status,
-      normalizeMessage(payload?.message),
-      payload,
+      result.status,
+      normalizeMessage(result.payload?.message),
+      result.payload,
     );
   }
 
-  return payload?.data as T;
+  return result.payload?.data as T;
 }
