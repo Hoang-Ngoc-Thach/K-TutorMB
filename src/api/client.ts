@@ -1,7 +1,6 @@
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
-
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+import { getApiBaseUrl } from "./config";
 
 // Same key that the login screen already uses.
 export const TOKEN_KEY = "ktutor_access_token";
@@ -88,7 +87,8 @@ export async function apiFetch<T>(
   path: string,
   { method = "GET", body, auth = true }: ApiOptions = {},
 ): Promise<T> {
-  if (!BASE_URL) throw new ApiError(0, "API_URL_MISSING");
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl) throw new ApiError(0, "API_URL_MISSING");
 
   const token = auth ? await SecureStore.getItemAsync(TOKEN_KEY) : null;
   const headers: Record<string, string> = {};
@@ -99,9 +99,9 @@ export async function apiFetch<T>(
   let result: RawResponse;
   try {
     if (isFormData && Platform.OS !== "web") {
-      result = await uploadFormDataNative(`${BASE_URL}${path}`, method, headers, body as FormData);
+      result = await uploadFormDataNative(`${baseUrl}${path}`, method, headers, body as FormData);
     } else {
-      const response = await fetch(`${BASE_URL}${path}`, {
+      const response = await fetch(`${baseUrl}${path}`, {
         method,
         headers,
         body:
@@ -116,7 +116,7 @@ export async function apiFetch<T>(
     }
   } catch (cause) {
     const detail = cause instanceof Error ? cause.message : String(cause);
-    if (__DEV__) console.warn(`[apiFetch] ${method} ${BASE_URL}${path} failed:`, detail);
+    if (__DEV__) console.warn(`[apiFetch] ${method} ${baseUrl}${path} failed:`, detail);
     throw new ApiError(0, "NETWORK_ERROR", detail);
   }
 

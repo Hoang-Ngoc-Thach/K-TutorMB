@@ -1,17 +1,17 @@
+import { getApiBaseUrl } from "@/api/config";
 import type { ApiEnvelope } from "../types/auth.types";
-
-const API_URL = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
 
 export async function request<T>(
   path: string,
   body?: unknown,
   token?: string,
 ): Promise<ApiEnvelope<T>> {
-  if (!API_URL)
+  const apiUrl = getApiBaseUrl();
+  if (!apiUrl)
     throw new Error("Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env.");
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await fetch(`${apiUrl}${path}`, {
       method: body ? "POST" : "GET",
       headers: {
         "Content-Type": "application/json",
@@ -19,9 +19,13 @@ export async function request<T>(
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-  } catch {
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    if (__DEV__) console.warn(`[auth] ${apiUrl}${path} failed:`, detail);
     throw new Error(
-      "Không kết nối được backend. Kiểm tra IP máy tính, Wi-Fi và backend đang chạy.",
+      __DEV__
+        ? `Không kết nối được backend (${apiUrl}). Kiểm tra IP máy tính, Wi-Fi và backend đang chạy.`
+        : "Không kết nối được backend. Kiểm tra IP máy tính, Wi-Fi và backend đang chạy.",
     );
   }
   const json = await response.json().catch(() => ({}));

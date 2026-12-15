@@ -34,7 +34,27 @@
         }
       ],
       "expo-secure-store",
-      "expo-audio"
+      "expo-audio",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "admin-updates-v2"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Cho phép K-Tutor sử dụng Face ID hoặc vân tay để đăng nhập nhanh."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "K-Tutor cần quyền camera để chụp đồ vật và học từ vựng tiếng Hàn.",
+          "photosPermission": "K-Tutor cần quyền truy cập ảnh để bạn chọn đồ vật muốn học.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
