@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Image,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -14,13 +16,17 @@ import { SpeakButton } from "../../audio/components/speak-button";
 import { useTopikAudio, type AudioMode } from "../hooks/use-topik-audio";
 import type { TopikAnswers, TopikExam } from "../types/topik.types";
 import {
+  isTopikQuestionAnswered,
   OPTION_MARKS,
   formatAudioTime,
   formatClock,
   sectionLabel,
+  serializeTopikWritingAnswers,
+  topikQuestionNumber,
 } from "../utils/topik-utils";
 import { ConfirmDialog } from "./confirm-dialog";
 import { TopikQuestionPalette } from "./topik-question-palette";
+import { TopikWritingEditor } from './topik-writing-editor';
 import { s } from "../styles/topik.styles";
 
 type Props = {
@@ -28,6 +34,7 @@ type Props = {
   audioMode: AudioMode;
   onSubmit: (data: {
     answers: TopikAnswers;
+    writingAnswers: Record<string, string>;
     elapsedSec: number;
   }) => Promise<void>;
   onQuit: () => void;
@@ -41,11 +48,14 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
   const remainingRef = useRef(totalSeconds);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<TopikAnswers>({});
+  const [writingAnswers, setWritingAnswers] = useState<Record<string, string>>({});
   const [flagged, setFlagged] = useState<string[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [quitting, setQuitting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [ocrPending, setOcrPending] = useState(false);
+  const queuedSubmitRef = useRef(false);
   const [showPalette, setShowPalette] = useState(false);
   const [selectedText, setSelectedText] = useState("");
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -53,24 +63,34 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
   const audio = useTopikAudio(exam.audioUrl);
 
   const question = exam.questions[currentIndex];
-  const answeredCount = Object.keys(answers).length;
+  const answeredCount = exam.questions.filter((item) => isTopikQuestionAnswered(item, answers, writingAnswers)).length;
   const unanswered = exam.questions.length - answeredCount;
   const isLast = currentIndex === exam.questions.length - 1;
   const isFlagged = flagged.includes(question.id);
   const hasRange =
     question.audioStartSec !== null && question.audioEndSec !== null;
   const isListening = question.section === "listening";
+  const isWriting = question.section === 'writing';
+  const writingType = Number(question.writingType ?? question.sourceNumber);
+  const questionNumber = topikQuestionNumber(question, exam.questions);
 
   // Always keep the latest submit function so the timer can call it when time is up.
   // onSubmit may throw (e.g. no network): keep the answers and let the learner retry.
   const submitRef = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     submitRef.current = async () => {
+      if (ocrPending) {
+        queuedSubmitRef.current = true;
+        setSubmitError('OCR đang chạy. Bài sẽ được nộp ngay sau khi nhận dạng xong.');
+        setConfirming(true);
+        return;
+      }
       setSubmitting(true);
       setSubmitError("");
       try {
         await onSubmit({
           answers,
+          writingAnswers: serializeTopikWritingAnswers(exam.questions, writingAnswers),
           elapsedSec: Math.min(totalSeconds, totalSeconds - remainingRef.current),
         });
       } catch (error) {
@@ -84,6 +104,15 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
       }
     };
   });
+
+  function handleOcrPendingChange(pending: boolean) {
+    setOcrPending(pending);
+    if (!pending && queuedSubmitRef.current) {
+      queuedSubmitRef.current = false;
+      setConfirming(false);
+      setTimeout(() => submitRef.current?.(), 0);
+    }
+  }
 
   useEffect(() => {
     if (!isFocused) return undefined;
@@ -100,6 +129,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
   }, [isFocused]);
 
   function goTo(index: number) {
+    if (ocrPending) return;
     if (audioMode === "practice") audio.resetForQuestion();
     setSelectedText("");
     setCurrentIndex(index);
@@ -126,6 +156,10 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
     );
   }
 
+  function updateWritingAnswer(value: string) {
+    setWritingAnswers((current) => ({ ...current, [question.id]: value }));
+  }
+
   function openSelectedText(text: string, start: number, end: number) {
     const selected = text.slice(start, end).trim();
     setSelectedText(selected);
@@ -140,6 +174,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
 
   return (
     <SafeAreaView style={s.screen} edges={["top", "left", "right"]}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={s.scrollContent}
@@ -155,6 +190,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
             </View>
             <Pressable
               style={s.quitButton}
+              disabled={ocrPending}
               onPress={() => setQuitting(true)}
               accessibilityRole="button"
             >
@@ -178,6 +214,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
             Đã làm <Text style={s.answeredStrong}>{answeredCount}</Text>/
             {exam.questions.length} câu
           </Text>
+          {ocrPending && <Text accessibilityRole="alert" style={s.writingWarning}>Đang nhận dạng ảnh viết. Tạm thời chờ OCR xong để chuyển câu hoặc thoát bài.</Text>}
 
           {audio.hasAudio && audioMode === "exam" && (
             <View style={s.audioPanel}>
@@ -207,7 +244,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
                       : "Bắt đầu phát audio"}
                 </Text>
               </Pressable>
-              {!audio.isLoaded && !audio.examAudioEnded && (
+              {audio.isLoading && !audio.examAudioEnded && (
                 <Text style={s.audioLoading}>Đang tải audio...</Text>
               )}
               {!!audio.audioError && (
@@ -222,7 +259,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
             <View style={s.qTagRow}>
               <View style={s.qTagMain}>
                 <Text style={s.qTagMainText}>
-                  Câu {currentIndex + 1}/{exam.questions.length}
+                  Câu {questionNumber} · {currentIndex + 1}/{exam.questions.length}
                 </Text>
               </View>
               <View style={s.qTag}>
@@ -301,7 +338,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
                     {formatAudioTime(audio.duration)}
                   </Text>
                 )}
-                {!audio.isLoaded && (
+                {audio.isLoading && (
                   <Text style={s.audioLoading}>Đang tải audio...</Text>
                 )}
                 {!!audio.audioError && (
@@ -334,6 +371,8 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
               </View>
             )}
 
+            {isWriting && !!question.writingInfo && <View style={s.passage}><Text style={s.passageText}>{question.writingInfo}</Text></View>}
+
             {!!question.imageUrl && (
               <Image
                 source={{ uri: question.imageUrl }}
@@ -343,7 +382,9 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
               />
             )}
 
-            <View style={s.optionList} accessibilityRole="radiogroup">
+            {isWriting && <View style={s.writingCard}><TopikWritingEditor key={question.id} questionNumber={([51,52,53,54].includes(writingType) ? writingType : questionNumber) as 51|52|53|54} value={writingAnswers[question.id] ?? ""} onChange={updateWritingAnswer} onOcrPendingChange={handleOcrPendingChange} disabled={submitting} minCharacters={question.minCharacters} maxCharacters={question.maxCharacters} /></View>}
+
+            {!isWriting && <View style={s.optionList} accessibilityRole="radiogroup">
               {question.options.map((option, optionIndex) => {
                 const selected = answers[question.id] === optionIndex;
                 return (
@@ -368,18 +409,18 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
                   </Pressable>
                 );
               })}
-            </View>
+            </View>}
 
             <View style={s.navRow}>
               <Pressable
                 style={[s.navButton, currentIndex === 0 && s.buttonDisabled]}
-                disabled={currentIndex === 0}
+                disabled={currentIndex === 0 || ocrPending}
                 onPress={() => goTo(currentIndex - 1)}
                 accessibilityRole="button"
               >
                 <Text style={s.navButtonText}>‹ Trước</Text>
               </Pressable>
-              {answers[question.id] !== undefined ? (
+              {!isWriting && answers[question.id] !== undefined ? (
                 <Pressable onPress={clearAnswer} accessibilityRole="button">
                   <Text style={s.clearText}>Xóa lựa chọn</Text>
                 </Pressable>
@@ -388,7 +429,8 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
               )}
               {isLast ? (
                 <Pressable
-                  style={[s.navButton, s.navPrimary]}
+                  style={[s.navButton, s.navPrimary, ocrPending && s.buttonDisabled]}
+                  disabled={ocrPending}
                   onPress={() => setConfirming(true)}
                   accessibilityRole="button"
                 >
@@ -422,6 +464,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
               <TopikQuestionPalette
                 questions={exam.questions}
                 answers={answers}
+                writingAnswers={writingAnswers}
                 flagged={flagged}
                 currentIndex={currentIndex}
                 onJump={goTo}
@@ -438,6 +481,7 @@ export function TopikTakingForm({ exam, audioMode, onSubmit, onQuit }: Props) {
           </Pressable>
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {confirming && (
         <ConfirmDialog

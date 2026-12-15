@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { AudioMode } from "../hooks/use-topik-audio";
@@ -11,6 +11,13 @@ type Props = {
   onAudioModeChange: (mode: AudioMode) => void;
   onStart: () => void;
   onWriting: (question: TopikExam['questions'][number]) => void;
+  examMode: 'practice' | 'exam';
+  onExamModeChange: (mode: 'practice' | 'exam') => void;
+  selectedSkills: string[];
+  onSelectedSkillsChange: (skills: string[]) => void;
+  practiceDuration: number;
+  onPracticeDurationChange: (minutes: number) => void;
+  practiceError: string;
 };
 
 // Intro of one exam: info, rules and the start button.
@@ -20,15 +27,22 @@ export function TopikIntro({
   onAudioModeChange,
   onStart,
   onWriting,
+  examMode,
+  onExamModeChange,
+  selectedSkills,
+  onSelectedSkillsChange,
+  practiceDuration,
+  onPracticeDurationChange,
+  practiceError,
 }: Props) {
   const listeningCount = exam.questions.filter(
     (question) => question.section === "listening",
   ).length;
   const hasExamAudio = Boolean(exam.audioUrl);
   const writingQuestions = exam.questions.filter(
-    (question) => question.section === 'writing',
+    (question) => question.section === 'writing' && [51, 52, 53, 54].includes(Number(question.writingType ?? question.sourceNumber)),
   );
-  const multipleChoiceCount = exam.questions.length - writingQuestions.length;
+  const availableSkills = ['listening', 'reading', 'writing'].filter((skill) => exam.questions.some((question) => question.section === skill));
 
   return (
     <SafeAreaView style={s.screen} edges={["top", "left", "right"]}>
@@ -89,7 +103,22 @@ export function TopikIntro({
               )}
             </View>
 
-            {listeningCount > 0 && hasExamAudio && (
+            <View style={s.modeRow}>
+              <Text style={s.modeLegend}>Chế độ làm bài</Text>
+              {([['practice', 'Luyện tập', 'Chọn kỹ năng và thời gian luyện tập.'], ['exam', 'Thi thật (thi thử)', 'Làm toàn bộ kỹ năng trong thời gian quy định của đề.']] as const).map(([mode, title, description]) => (
+                <Pressable key={mode} style={[s.modeCard, examMode === mode && s.modeCardSelected]} onPress={() => onExamModeChange(mode)} accessibilityRole="radio" accessibilityState={{ checked: examMode === mode }}>
+                  <Text style={s.modeTitle}>{title}</Text><Text style={s.modeText}>{description}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {examMode === 'practice' && <View style={s.introOptions}>
+              <Text style={s.modeTitle}>Chọn kỹ năng luyện tập</Text>
+              {availableSkills.map((skill) => { const checked = selectedSkills.includes(skill); return <Pressable key={skill} style={s.skillCheckRow} onPress={() => onSelectedSkillsChange(checked ? selectedSkills.filter((item) => item !== skill) : [...selectedSkills, skill])} accessibilityRole="checkbox" accessibilityState={{ checked }}><Text style={s.skillCheckMark}>{checked ? '☑' : '□'}</Text><Text style={s.modeText}>{skill === 'listening' ? 'Nghe' : skill === 'reading' ? 'Đọc' : 'Viết'}</Text></Pressable>; })}
+              <Text style={s.modeText}>Thời gian luyện tập (phút)</Text><TextInput style={s.durationInput} keyboardType="number-pad" value={String(practiceDuration)} onChangeText={(value) => onPracticeDurationChange(Number(value) || 0)} />
+              {!!practiceError && <Text style={s.errorText}>{practiceError}</Text>}
+            </View>}
+
+            {listeningCount > 0 && hasExamAudio && examMode === 'practice' && (
               <View style={s.modeRow}>
                 <Text style={s.modeLegend}>Chọn chế độ nghe</Text>
                 {(
@@ -123,7 +152,7 @@ export function TopikIntro({
               </View>
             )}
 
-            {multipleChoiceCount > 0 && (
+            {exam.questions.length > 0 && (examMode === 'exam' || selectedSkills.length > 0) && (
               <Pressable
                 style={s.primaryButton}
                 onPress={onStart}
@@ -133,7 +162,7 @@ export function TopikIntro({
               </Pressable>
             )}
 
-            {writingQuestions.length > 0 && (
+            {writingQuestions.length > 0 && examMode === 'practice' && (
               <View style={s.writingExamRow}>
                 <Text style={s.writingExamTitle}>Luyện viết trong đề</Text>
                 {writingQuestions.map((question) => (

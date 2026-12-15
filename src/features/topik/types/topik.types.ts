@@ -14,12 +14,14 @@ export type TopikQuestion = {
   audioEndSec: number | null;
   category: string;
   sourceNumber?: number | null;
-  writingType?: 53 | 54 | null;
+  writingType?: 51 | 52 | 53 | 54 | null;
   writingInfo?: string;
   minCharacters?: number | null;
   maxCharacters?: number | null;
   modelEssay?: string;
   gradingCriteria?: string;
+  writingAnswer?: string;
+  writingEvaluation?: WritingGradeResult | null;
 };
 
 // GET /topik-exams (list): no questions, only the question count.
@@ -52,6 +54,7 @@ export type TopikSubmitResponse = {
 export type TopikOutcome = {
   gradedExam: TopikExam;
   answers: TopikAnswers;
+  writingAnswers: Record<string, string>;
   elapsedSec: number;
   result: { score: number; correct: number; total: number };
 };
@@ -85,4 +88,6 @@ export type WritingOcrResult = {
   alignWarning?: boolean;
 };
 
-export type QuestionStatus = 'correct' | 'wrong' | 'unanswered';
+export type WritingDraft = { rows: string[][]; cols: number; flags: { row: number; column: number; low_conf?: boolean; needs_input?: boolean }[]; alignWarning: boolean };
+
+export type QuestionStatus = 'correct' | 'wrong' | 'unanswered' | 'answered';

@@ -20,14 +20,19 @@ import {
   OPTION_MARKS,
   STATUS_LABELS,
   formatDuration,
+  formatAudioTime,
   sectionLabel,
   statusFor,
+  topikQuestionNumber,
 } from "../utils/topik-utils";
 import { s } from "../styles/topik.styles";
+import { explainTopikQuestionRequest, getTopikErrorMessage, gradeTopikWritingAnswerRequest } from '../services/topik-exams-api';
+import { useTopikAudio } from '../hooks/use-topik-audio';
 
 type Props = {
   exam: TopikExam;
   answers: TopikAnswers;
+  writingAnswers?: Record<string, string>;
   result: { score: number; correct: number; total: number };
   elapsedSec: number;
   onRetry: () => void;
@@ -42,6 +47,7 @@ const STATUS_COLORS: Record<
   correct: { border: "#A7F3D0", bg: "#ECFDF5", text: "#065F46" },
   wrong: { border: "#FECACA", bg: "#FEF2F2", text: "#991B1B" },
   unanswered: { border: "#FDE68A", bg: "#FFFBEB", text: "#92400E" },
+  answered: { border: '#BFDBFE', bg: '#EFF6FF', text: '#1D4ED8' },
 };
 
 const categoryOf = (category: string) => category.trim() || "Khác";
@@ -57,42 +63,86 @@ export function TopikResult({
   result,
   elapsedSec,
   onRetry,
+  writingAnswers = {},
 }: Props) {
   const questions = exam.questions;
+  const audio = useTopikAudio(exam.audioUrl);
+  const [writingGrades, setWritingGrades] = useState<Record<string, NonNullable<TopikExam['questions'][number]['writingEvaluation']>>>(() => Object.fromEntries(questions.filter((question) => question.writingEvaluation).map((question) => [question.id, question.writingEvaluation!])));
+  const [writingGradeBusy, setWritingGradeBusy] = useState<string | null>(null);
+  const [writingGradeErrors, setWritingGradeErrors] = useState<Record<string, string>>({});
+  const writingMaxScore = questions.filter((question) => question.section === 'writing').reduce((sum, question) => {
+    if (question.writingEvaluation?.maxScore) return sum + question.writingEvaluation.maxScore;
+    const number = Number(question.writingType ?? question.sourceNumber);
+    return sum + (number === 51 || number === 52 ? 20 : number === 53 ? 30 : number === 54 ? 50 : 0);
+  }, 0);
+  const submittedWriting = questions.filter((question) => question.section === 'writing' && (writingAnswers[question.id] ?? question.writingAnswer ?? '').trim());
+  const allWritingGraded = submittedWriting.every((question) => writingGrades[question.id] || question.writingEvaluation);
+  const writingScore = questions.reduce((sum, question) => sum + (question.section === 'writing' ? (writingGrades[question.id] ?? question.writingEvaluation)?.score ?? 0 : 0), 0);
+  const writingPercent = writingMaxScore ? (writingScore / writingMaxScore) * 100 : null;
+  const displayScore = submittedWriting.length > 0 && !allWritingGraded && result.total === 0 ? null : result.total > 0 && writingPercent !== null && allWritingGraded
+    ? Math.round((result.score + writingPercent) / 2)
+    : result.total === 0 && submittedWriting.length > 0 && allWritingGraded && writingPercent !== null ? Math.round(writingPercent) : result.score;
   const scrollRef = useRef<ScrollViewInstance>(null);
   const listTop = useRef(0);
   const positions = useRef(new Map<string, number>());
   const pendingScroll = useRef<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(questions[0]?.id ?? null);
+  const [aiBusy, setAiBusy] = useState<string | null>(null);
+  const [aiExplanations, setAiExplanations] = useState<Record<string, string>>({});
+  const [aiErrors, setAiErrors] = useState<Record<string, string>>({});
+
+  async function gradeWriting(question: TopikExam['questions'][number]) {
+    const answer = writingAnswers[question.id] ?? question.writingAnswer ?? '';
+    if (!answer.trim() || writingGradeBusy === question.id) return;
+    setWritingGradeBusy(question.id);
+    setWritingGradeErrors((current) => ({ ...current, [question.id]: '' }));
+    try {
+      const evaluation = await gradeTopikWritingAnswerRequest(exam.id, question.id, answer);
+      setWritingGrades((current) => ({ ...current, [question.id]: evaluation }));
+    } catch (cause) {
+      setWritingGradeErrors((current) => ({ ...current, [question.id]: getTopikErrorMessage(cause) }));
+    } finally { setWritingGradeBusy(null); }
+  }
 
   const counts = useMemo(() => {
-    const correctCount = questions.filter(
+    const mcqQuestions = questions.filter((q) => q.section !== 'writing');
+    const correctCount = mcqQuestions.filter(
       (q) => answers[q.id] === q.answerIndex,
     ).length;
-    const unansweredCount = questions.filter(
+    const unansweredCount = mcqQuestions.filter(
       (q) => answers[q.id] === undefined,
     ).length;
     return {
       correctCount,
       unansweredCount,
-      wrongCount: questions.length - correctCount - unansweredCount,
-      accuracyPercent: questions.length
-        ? Math.round((correctCount / questions.length) * 100)
+      wrongCount: mcqQuestions.length - correctCount - unansweredCount,
+      accuracyPercent: mcqQuestions.length
+        ? Math.round((correctCount / mcqQuestions.length) * 100)
         : 0,
     };
   }, [answers, questions]);
+
+  async function explainQuestion(question: TopikExam['questions'][number]) {
+    setAiBusy(question.id); setAiErrors((current) => ({ ...current, [question.id]: '' }));
+    try {
+      const response = await explainTopikQuestionRequest({ section: question.section, text: question.text, passage: question.passage, script: question.script, options: question.options, studentAnswer: question.section === 'writing' ? writingAnswers[question.id] ?? '' : undefined, referenceAnswer: question.section === 'writing' ? (writingGrades[question.id] ?? question.writingEvaluation)?.modelEssay || question.modelEssay : undefined, correctAnswerIndex: question.answerIndex, selectedAnswerIndex: answers[question.id], imageUrl: question.imageUrl || undefined });
+      setAiExplanations((current) => ({ ...current, [question.id]: response.explanationVi }));
+    } catch (cause) { setAiErrors((current) => ({ ...current, [question.id]: getTopikErrorMessage(cause) })); }
+    finally { setAiBusy(null); }
+  }
 
   const sections = useMemo(() => {
     const groups = new Map<string, { total: number; correct: number }>();
     questions.forEach((question) => {
       const group = groups.get(question.section) ?? { total: 0, correct: 0 };
       group.total += 1;
-      if (answers[question.id] === question.answerIndex) group.correct += 1;
+      if (question.section === 'writing' ? Boolean(writingAnswers[question.id]?.trim()) : answers[question.id] === question.answerIndex) group.correct += 1;
       groups.set(question.section, group);
     });
     return [...groups.entries()];
-  }, [answers, questions]);
+  }, [answers, questions, writingAnswers]);
 
   const categoryGroups = useMemo(() => {
     const groups = new Map<
@@ -108,11 +158,12 @@ export function TopikResult({
         unanswered: 0,
       };
       group.total += 1;
-      group[statusFor(question, answers)] += 1;
+      const status = statusFor(question, answers, writingAnswers);
+      if (status !== 'answered') group[status] += 1;
       groups.set(category, group);
     });
     return [...groups.entries()];
-  }, [answers, questions]);
+  }, [answers, questions, writingAnswers]);
   const hasCategories = questions.some((question) => question.category.trim());
 
   const filteredRows = useMemo(
@@ -121,17 +172,18 @@ export function TopikResult({
         .map((question, index) => ({
           question,
           index,
-          status: statusFor(question, answers),
+          status: statusFor(question, answers, writingAnswers),
         }))
         .filter(
           ({ status }) => statusFilter === "all" || status === statusFilter,
         )
+        .filter(({ question }) => selectedId === null || question.id === selectedId)
         .filter(
           ({ question }) =>
             categoryFilter === null ||
             categoryOf(question.category) === categoryFilter,
         ),
-    [answers, categoryFilter, questions, statusFilter],
+    [answers, categoryFilter, questions, selectedId, statusFilter, writingAnswers],
   );
 
   function scrollToY(y: number) {
@@ -152,22 +204,27 @@ export function TopikResult({
   }
 
   function goToQuestion(id: string) {
-    const visible = filteredRows.some((row) => row.question.id === id);
-    if (!visible) {
-      positions.current.clear();
-      pendingScroll.current = id;
-      setStatusFilter("all");
+    positions.current.clear();
+    pendingScroll.current = id;
+    setSelectedId(id);
+    if (!filteredRows.some((row) => row.question.id === id)) {
+      setStatusFilter('all');
       setCategoryFilter(null);
-      return;
     }
-    const y = positions.current.get(id);
-    if (y !== undefined) scrollToY(y);
   }
 
   function changeFilter(status: StatusFilter, category: string | null) {
     positions.current.clear();
+    pendingScroll.current = null;
+    setSelectedId(null);
     setStatusFilter(status);
     setCategoryFilter(category);
+  }
+
+  function selectReviewQuestion(id: string) {
+    setStatusFilter('all');
+    setCategoryFilter(null);
+    goToQuestion(id);
   }
 
   const statCards = [
@@ -192,6 +249,7 @@ export function TopikResult({
     { id: "correct", label: "Câu đúng", count: counts.correctCount },
     { id: "wrong", label: "Câu sai", count: counts.wrongCount },
     { id: "unanswered", label: "Bỏ qua", count: counts.unansweredCount },
+    { id: 'answered', label: 'Đã nộp bài viết', count: questions.filter((question) => statusFor(question, answers, writingAnswers) === 'answered').length },
   ];
 
   return (
@@ -205,13 +263,14 @@ export function TopikResult({
           <View style={s.scoreCard}>
             <Text style={s.scoreExam}>{exam.title}</Text>
             <View style={s.scoreRow}>
-              <Text style={s.scoreNumber}>{result.score}</Text>
+              <Text style={s.scoreNumber}>{displayScore ?? '—'}</Text>
               <Text style={s.scoreOf}>/100</Text>
             </View>
             <Text style={s.scoreMeta}>
               Độ chính xác {counts.accuracyPercent}% · Thời gian làm bài{" "}
               {formatDuration(elapsedSec)}
             </Text>
+            {questions.some((question) => question.section === 'writing') && <Text style={s.writingInfo}>{submittedWriting.length > 0 && !allWritingGraded ? 'Điểm hiện tại chỉ gồm trắc nghiệm. Bạn có thể yêu cầu AI chấm từng câu viết bên dưới.' : 'Bài viết được chấm riêng khi bạn yêu cầu AI chấm từng câu.'}</Text>}
             <View style={s.scoreActions}>
               <Pressable
                 style={s.primaryButton}
@@ -263,7 +322,7 @@ export function TopikResult({
                   <View style={s.barHead}>
                     <Text style={s.barLabel}>{sectionLabel(section)}</Text>
                     <Text style={s.barValue}>
-                      {group.correct}/{group.total} · {percent}%
+                      {section === 'writing' ? `Đã nộp ${group.correct}/${group.total} · ${percent}%` : `${group.correct}/${group.total} · ${percent}%`}
                     </Text>
                   </View>
                   <View style={s.barTrack}>
@@ -303,7 +362,7 @@ export function TopikResult({
             <Text style={s.sectionTitle}>Phiếu trả lời</Text>
             <View style={s.sheet}>
               {questions.map((question, index) => {
-                const status = statusFor(question, answers);
+                const status = statusFor(question, answers, writingAnswers);
                 const color = STATUS_COLORS[status];
                 return (
                   <Pressable
@@ -312,12 +371,12 @@ export function TopikResult({
                       s.sheetCell,
                       { borderColor: color.border, backgroundColor: color.bg },
                     ]}
-                    onPress={() => goToQuestion(question.id)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Câu ${index + 1}: ${STATUS_LABELS[status]}`}
+                    onPress={() => { setSelectedId(question.id); goToQuestion(question.id); }}
+                    accessibilityLabel={`Câu ${topikQuestionNumber(question, questions)}: ${STATUS_LABELS[status]}`}
                   >
                     <Text style={[s.sheetCellText, { color: color.text }]}>
-                      {index + 1}
+                      {topikQuestionNumber(question, questions)}
                     </Text>
                   </Pressable>
                 );
@@ -331,6 +390,9 @@ export function TopikResult({
           </View>
 
           <Text style={s.filterHead}>Xem lại bài làm</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.reviewQuestionPicker}>
+            {questions.map((question) => <Pressable key={question.id} style={[s.reviewPickerChip, selectedId === question.id && s.reviewPickerChipActive]} onPress={() => selectReviewQuestion(question.id)}><Text style={[s.reviewPickerText, selectedId === question.id && s.reviewPickerTextActive]}>{topikQuestionNumber(question, questions)}</Text></Pressable>)}
+          </ScrollView>
           <View style={s.filterRow}>
             {filters.map((filter) => (
               <Pressable
@@ -381,6 +443,7 @@ export function TopikResult({
               {filteredRows.map(({ question, index, status }) => {
                 const picked = answers[question.id];
                 const color = STATUS_COLORS[status];
+                const writingGrade = writingGrades[question.id] ?? question.writingEvaluation;
                 return (
                   <View
                     key={question.id}
@@ -388,7 +451,7 @@ export function TopikResult({
                     onLayout={(event) => handleItemLayout(question.id, event)}
                   >
                     <View style={s.reviewTags}>
-                      <Text style={s.reviewNo}>Câu {index + 1}</Text>
+                      <Text style={s.reviewNo}>Câu {topikQuestionNumber(question, questions)}</Text>
                       <View style={s.qTag}>
                         <Text style={s.qTagText}>
                           {sectionLabel(question.section)}
@@ -462,8 +525,14 @@ export function TopikResult({
                         />
                       </View>
                     )}
+                    {question.section === 'listening' && exam.audioUrl && question.audioStartSec !== null && question.audioEndSec !== null && <Pressable style={s.listenButton} onPress={() => audio.toggleQuestionRange(question)}><Text style={s.listenButtonText}>{audio.playingRange ? 'Dừng nghe đoạn này' : `Nghe lại đoạn này · ${formatAudioTime(question.audioStartSec)}–${formatAudioTime(question.audioEndSec)}`}</Text></Pressable>}
 
-                    {question.options.map((option, optionIndex) => {
+                    {question.section === 'writing' ? <View style={s.writingResult}>
+                      <Text style={s.writingResultTitle}>Bài viết đã nộp</Text><Text style={s.writingModelEssay}>{writingAnswers[question.id] || 'Chưa làm'}</Text>
+                      {!!writingAnswers[question.id]?.trim() && <Pressable style={[s.smallOutlineButton, writingGradeBusy === question.id && s.buttonDisabled]} disabled={writingGradeBusy === question.id} onPress={() => void gradeWriting(question)}><Text style={s.outlineButtonText}>{writingGradeBusy === question.id ? 'AI đang chấm bài…' : writingGrade ? 'Chấm lại bài viết bằng AI' : 'AI chấm và nhận xét bài viết'}</Text></Pressable>}
+                      {!!writingGradeErrors[question.id] && <Text accessibilityRole="alert" style={s.errorText}>{writingGradeErrors[question.id]}</Text>}
+                      {writingGrade && <><Text style={s.writingScore}>{writingGrade.score}<Text style={s.writingScoreMax}> / {writingGrade.maxScore}</Text></Text>{writingGrade.criteria.map((criterion) => <View key={criterion.name} style={s.writingCriterion}><Text style={s.writingCriterionName}>{criterion.name} · {criterion.score}/{criterion.maxScore}</Text><Text style={s.writingCriterionComment}>{criterion.commentVi}</Text></View>)}<Text style={s.writingInfo}>{writingGrade.overallFeedbackVi}</Text>{!!writingGrade.modelEssay && <Text style={s.writingModelEssay}>Bài tham khảo: {writingGrade.modelEssay}</Text>}</>}
+                    </View> : question.options.map((option, optionIndex) => {
                       const isAnswer = optionIndex === question.answerIndex;
                       const isWrongPick = optionIndex === picked && !isAnswer;
                       return (
@@ -524,6 +593,9 @@ export function TopikResult({
                         </Text>
                       </View>
                     )}
+                    <Pressable style={s.primaryButton} disabled={aiBusy === question.id} onPress={() => explainQuestion(question)}><Text style={s.primaryButtonText}>{aiBusy === question.id ? 'Đang tạo giải thích…' : 'Giải thích đáp án bằng AI'}</Text></Pressable>
+                    {!!aiErrors[question.id] && <Text style={s.errorText}>{aiErrors[question.id]}</Text>}
+                    {!!aiExplanations[question.id] && <View style={s.explanation}><Text style={s.explanationText}>{aiExplanations[question.id]}</Text></View>}
                   </View>
                 );
               })}

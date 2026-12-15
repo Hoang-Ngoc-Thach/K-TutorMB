@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import type { TopikQuestion } from '../types/topik.types';
+import { resolveMediaUrl } from '@/api/client';
 
 // practice: listen per question and replay as often as you like.
 // exam: one continuous playback, no replay (like the real exam).
@@ -9,7 +10,7 @@ export type AudioMode = 'practice' | 'exam';
 // Plays the exam audio file (exam.audioUrl) with expo-audio.
 export function useTopikAudio(audioUrl: string | null | undefined) {
   const hasAudio = Boolean(audioUrl);
-  const source = useMemo(() => (audioUrl ? { uri: audioUrl } : null), [audioUrl]);
+  const source = useMemo(() => (audioUrl ? { uri: resolveMediaUrl(audioUrl) } : null), [audioUrl]);
   const player = useAudioPlayer(source, { updateInterval: 250 });
   const status = useAudioPlayerStatus(player);
 
@@ -112,13 +113,15 @@ export function useTopikAudio(audioUrl: string | null | undefined) {
   return {
     hasAudio,
     isLoaded: status.isLoaded,
+    isLoading: hasAudio && !status.isLoaded && !status.error,
+    loadError: status.error,
     playing: status.playing,
     currentTime: status.currentTime,
     duration: status.duration,
     hasStartedExamAudio,
     examAudioEnded,
     playingRange,
-    audioError,
+    audioError: audioError || (status.error ? 'Không thể tải hoặc phát audio. Hãy kiểm tra kết nối rồi thử lại.' : ''),
     toggleExamAudio,
     toggleQuestionRange,
     toggleFullAudio,

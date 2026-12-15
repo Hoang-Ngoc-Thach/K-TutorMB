@@ -12,11 +12,11 @@ import { clearBiometricCredentials, getBiometricAvailability, getBiometricCreden
 import { useAdminNotifications } from '../../notifications/hooks/use-admin-notifications';
 
 type Props = { user: AuthResult['user']; onSignOut: () => void; onBiometricChange?: () => void };
-const features: { icon: string; title: string; detail: string; href?: '/topics' | '/streak' | '/topik' | '/my-flashcards' | '/translate' | '/vision' }[] = [
+const features: { icon: string; title: string; detail: string; href?: '/topics' | '/review' | '/topik' | '/my-flashcards' | '/translate' | '/vision' }[] = [
   { icon: '가', title: 'Từ vựng', detail: 'Học từ mới theo chủ đề', href: '/topics' },
   { icon: '文', title: 'Ngữ pháp', detail: 'Ôn cấu trúc tiếng Hàn', href: '/topics' },
   { icon: 'TOPIK', title: 'Luyện TOPIK', detail: 'Đề thi đã xuất bản', href: '/topik' },
-  { icon: '↻', title: 'Ôn tập', detail: 'Ôn lại từ đã học', href: '/streak' },
+  { icon: '↻', title: 'Ôn tập từ vựng', detail: 'Ôn lại từ đã học', href: '/review' },
   { icon: '▤', title: 'Flashcard cá nhân', detail: 'Tạo và học bộ thẻ riêng', href: '/my-flashcards' },
   { icon: '한', title: 'Tra cứu & lưu', detail: 'Dịch từ bôi đen vào flashcard', href: '/translate' },
   { icon: '📷', title: 'Quét đồ vật', detail: 'Chụp ảnh, tra từ tiếng Hàn & hỏi AI', href: '/vision' },
@@ -44,7 +44,7 @@ export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
   const [notificationTestFailed, setNotificationTestFailed] = useState(false);
   const firstFocus = useRef(true);
 
-  // Reload when coming back from another screen so the streak and learned words stay fresh.
+  // Reload when returning from another screen so study progress stays fresh.
   useFocusEffect(useCallback(() => {
     if (firstFocus.current) { firstFocus.current = false; return; }
     setReloadKey((key) => key + 1);
@@ -63,7 +63,6 @@ export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
   const vocabularyCount = topics.reduce((sum, topic) => sum + (topic.vocabularyCount ?? 0), 0);
   const grammarCount = topics.reduce((sum, topic) => sum + (topic.grammarCount ?? 0), 0);
   const scores = summarize(data?.attempts ?? []);
-  const studiedDays = data?.streak.last7Days.filter((day) => day.studied).length ?? 0;
 
   function retry() {
     setError('');
@@ -138,18 +137,16 @@ export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
           {data && !loading && !error && (
             <>
               <View style={s.learnerHero}>
-                <View style={s.heroTopline}><Text style={s.heroEyebrow}>THÓI QUEN HỌC TẬP</Text><Text style={s.heroBadge}>{data.streak.studiedToday ? 'ĐÃ HỌC HÔM NAY' : 'HÔM NAY'}</Text></View>
-                <Text style={s.heroTitle}>{data.streak.current} ngày liên tiếp</Text>
-                <Text style={s.heroCopy}>Kỷ lục của bạn: {data.streak.longest} ngày. {data.streak.studiedToday ? 'Hôm nay đã được ghi nhận.' : 'Hoàn thành một phiên học để duy trì chuỗi.'}</Text>
-                <View style={s.streakRow}><View style={s.streakIcon}><Text style={s.streakEmoji}>✦</Text></View><View style={s.streakCopy}><Text style={s.streakNumber}>{data.streak.learnedCount} từ đã đánh dấu học</Text><Text style={s.streakCaption}>Đồng bộ với tài khoản của bạn</Text></View></View>
-                <View style={s.progressTrack}><View style={[s.progressFill, { width: (studiedDays / 7 * 100) + '%' }]} /></View>
-                <Text style={s.progressCaption}>Có hoạt động {studiedDays}/7 ngày gần nhất</Text>
+                <View style={s.heroTopline}><Text style={s.heroEyebrow}>TIẾN ĐỘ HỌC TẬP</Text><Text style={s.heroBadge}>{data.attempts.length} lượt thi TOPIK</Text></View>
+                <Text style={s.heroTitle}>Mỗi ngày một bước tiến</Text>
+                <Text style={s.heroCopy}>Bạn đã đánh dấu học {data.learnedCount} từ vựng. Tiếp tục ôn tập hoặc chọn nội dung mới.</Text>
+                <View style={s.learnedRow}><View style={s.learnedIcon}><Text style={s.learnedEmoji}>✓</Text></View><View style={s.learnedCopy}><Text style={s.learnedNumber}>{data.learnedCount} từ đã đánh dấu học</Text><Text style={s.learnedCaption}>Đồng bộ với tài khoản của bạn</Text></View></View>
                 <Pressable style={s.heroButton} onPress={() => router.push('/topics')}><Text style={s.heroButtonText}>Bắt đầu học →</Text></Pressable>
               </View>
 
               <View style={s.sectionHeader}><View><Text style={s.sectionTitle}>Tổng quan học tập</Text><Text style={s.sectionSubtitle}>Số liệu từ học liệu hiện tại</Text></View></View>
               <View style={s.metricGrid}>
-                <MetricCard icon="✓" label="Từ đã học" value={data.streak.learnedCount} note="Theo tài khoản của bạn" tone={s.iconGreen} />
+                <MetricCard icon="✓" label="Từ đã học" value={data.learnedCount} note="Theo tài khoản của bạn" tone={s.iconGreen} />
                 <MetricCard icon="가" label="Từ vựng" value={vocabularyCount} note="Trong các chủ đề" tone={s.iconGold} />
                 <MetricCard icon="文" label="Ngữ pháp" value={grammarCount} note="Trong các chủ đề" tone={s.iconPurple} />
                 <MetricCard icon="▦" label="Chủ đề" value={topics.length} note={data.levels.length + ' cấp độ'} tone={s.iconBlue} />
@@ -199,7 +196,7 @@ export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
           <View style={s.signOutRow}><Text style={s.signedInAs} numberOfLines={1}>{user.email}</Text><Pressable onPress={manageBiometricLogin}><Text style={s.biometricActionText}>Sinh trắc học</Text></Pressable><Pressable onPress={() => Alert.alert('Đăng xuất', 'Bạn muốn kết thúc phiên học?', [{ text: 'Ở lại', style: 'cancel' }, { text: 'Đăng xuất', style: 'destructive', onPress: onSignOut }])}><Text style={s.signOutText}>Đăng xuất</Text></Pressable></View>
         </View>
       </ScrollView>
-      <HomeTabBar items={['Trang chủ', 'Lộ trình', 'Ôn tập', 'Tài khoản']} active="Trang chủ" onSelect={(item) => (item === 'Lộ trình' ? router.push('/topics') : item === 'Ôn tập' ? router.push('/streak') : showFeatureNotice(item))} />
+      <HomeTabBar items={['Trang chủ', 'Lộ trình', 'Ôn tập', 'Tài khoản']} active="Trang chủ" onSelect={(item) => (item === 'Lộ trình' ? router.push('/topics') : item === 'Ôn tập' ? router.push('/review') : showFeatureNotice(item))} />
       <Modal transparent visible={notifications.inboxOpen} animationType="slide" onRequestClose={() => notifications.setInboxOpen(false)}>
         <View style={s.notificationOverlay}>
           <View style={s.notificationSheet}>

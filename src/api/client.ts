@@ -2,6 +2,33 @@ import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { getApiBaseUrl } from "./config";
 
+export function resolveMediaUrl(url?: string | null): string {
+  if (!url) return '';
+  const baseUrl = getApiBaseUrl();
+  if (!baseUrl) return url;
+
+  let baseOrigin: string;
+  try {
+    baseOrigin = new URL(baseUrl).origin;
+  } catch {
+    return url;
+  }
+
+  if (url.startsWith('/')) {
+    return new URL(url, `${baseOrigin}/`).toString();
+  }
+
+  try {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1') {
+      return `${baseOrigin}${parsedUrl.pathname}${parsedUrl.search}${parsedUrl.hash}`;
+    }
+  } catch {
+    return url;
+  }
+  return url;
+}
+
 // Same key that the login screen already uses.
 export const TOKEN_KEY = "ktutor_access_token";
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -26,6 +26,8 @@ import type {
 import { s } from "../styles/topik.styles";
 
 type Phase = "intro" | "taking" | "writing" | "result";
+type McqSubmission = Awaited<ReturnType<typeof submitTopikAttemptRequest>>;
+type SubmissionCache = { examId: string | null; mcq: { key: string; response: McqSubmission } | null };
 
 function goToList() {
   if (router.canGoBack()) router.back();
@@ -41,15 +43,20 @@ export default function TopikExamScreen() {
   const [phase, setPhase] = useState<Phase>("intro");
   const [attemptKey, setAttemptKey] = useState(0);
   const [audioMode, setAudioMode] = useState<AudioMode>("practice");
+  const [examMode, setExamMode] = useState<'practice' | 'exam'>('practice');
+  const [selectedSkills, setSelectedSkills] = useState<string[]>(['listening', 'reading', 'writing']);
+  const [practiceDuration, setPracticeDuration] = useState(40);
+  const [practiceError, setPracticeError] = useState('');
   const [outcome, setOutcome] = useState<TopikOutcome | null>(null);
   const [writingQuestion, setWritingQuestion] = useState<TopikExam["questions"][number] | null>(null);
+  const submissionCache = useRef<SubmissionCache>({ examId: null, mcq: null });
 
   useEffect(() => {
     if (!examId) return undefined;
     let active = true;
     getTopikExamRequest(examId)
       .then((data) => {
-        if (active) setExam(data);
+        if (active) { setExam(data); setPracticeDuration(data.durationMinutes); setSelectedSkills([...new Set(data.questions.map((question) => question.section))]); }
       })
       .catch((cause) => {
         if (active) setError(getTopikErrorMessage(cause));
@@ -66,20 +73,29 @@ export default function TopikExamScreen() {
   // keeps the answers and lets the learner try submitting again.
   async function handleSubmit({
     answers,
+    writingAnswers,
     elapsedSec,
   }: {
     answers: TopikAnswers;
     elapsedSec: number;
+    writingAnswers: Record<string, string>;
   }) {
     if (!exam) return;
-    let response;
-    try {
-      response = await submitTopikAttemptRequest(exam.id, {
-        answers,
-        durationSec: elapsedSec,
-      });
-    } catch (cause) {
-      throw new Error(getTopikErrorMessage(cause));
+    const activeQuestions = exam.questions.filter((question) => examMode === 'exam' || selectedSkills.includes(question.section));
+    const multipleChoiceQuestions = activeQuestions.filter((question) => question.section !== 'writing');
+    let response: McqSubmission = { review: [], score: 0, correct: 0, total: 0, durationSec: elapsedSec };
+    if (multipleChoiceQuestions.length) {
+      if (submissionCache.current.examId !== exam.id) submissionCache.current = { examId: exam.id, mcq: null };
+      const questionIds = multipleChoiceQuestions.map((question) => question.id);
+      const mcqKey = JSON.stringify(questionIds.map((id) => [id, answers[id] ?? null]));
+      try {
+        if (submissionCache.current.mcq?.key !== mcqKey) {
+          const submitted = await submitTopikAttemptRequest(exam.id, { answers, questionIds, durationSec: elapsedSec });
+          submissionCache.current.mcq = { key: mcqKey, response: submitted };
+        }
+        response = submissionCache.current.mcq.response;
+      }
+      catch (cause) { throw new Error(getTopikErrorMessage(cause)); }
     }
 
     // Answers and explanations are only returned after submitting.
@@ -88,19 +104,21 @@ export default function TopikExamScreen() {
     );
     const gradedExam: TopikExam = {
       ...exam,
-      questions: exam.questions
-        .filter((question) => question.section !== "writing")
-        .map((question) => ({
+      questions: activeQuestions.map((question) => ({
           ...question,
           answerIndex: review.get(question.id)?.answerIndex,
           explanation: review.get(question.id)?.explanation ?? "",
+          writingAnswer: writingAnswers[question.id] ?? '',
+          writingEvaluation: null,
         })),
     };
+
 
     setOutcome({
       gradedExam,
       answers,
-      elapsedSec: response.durationSec,
+      writingAnswers,
+      elapsedSec,
       result: {
         score: response.score,
         correct: response.correct,
@@ -111,6 +129,10 @@ export default function TopikExamScreen() {
   }
 
   function startExam() {
+    if (examMode === 'practice' && (!Number.isInteger(practiceDuration) || practiceDuration < 1 || practiceDuration > 300)) { setPracticeError('Thời gian luyện tập phải là số nguyên từ 1 đến 300 phút.'); return; }
+    if (examMode === 'practice' && selectedSkills.length === 0) { setPracticeError('Hãy chọn ít nhất một kỹ năng.'); return; }
+    setPracticeError('');
+    submissionCache.current = { examId: exam?.id ?? null, mcq: null };
     setAttemptKey((key) => key + 1);
     setOutcome(null);
     setPhase("taking");
@@ -155,17 +177,13 @@ export default function TopikExamScreen() {
   }
 
   if (phase === "taking") {
-    const multipleChoiceExam = {
-      ...exam,
-      questions: exam.questions.filter(
-        (question) => question.section !== "writing",
-      ),
-    };
+    const activeQuestions = exam.questions.filter((question) => examMode === 'exam' || selectedSkills.includes(question.section));
+    const takingExam = { ...exam, durationMinutes: examMode === 'exam' ? exam.durationMinutes : practiceDuration, questions: activeQuestions };
     return (
       <TopikTakingForm
         key={attemptKey}
-        exam={multipleChoiceExam}
-        audioMode={audioMode}
+        exam={takingExam}
+        audioMode={examMode === 'exam' ? 'exam' : audioMode}
         onSubmit={handleSubmit}
         onQuit={() => setPhase("intro")}
       />
@@ -188,6 +206,7 @@ export default function TopikExamScreen() {
       <TopikResult
         exam={outcome.gradedExam}
         answers={outcome.answers}
+        writingAnswers={outcome.writingAnswers}
         result={outcome.result}
         elapsedSec={outcome.elapsedSec}
         onRetry={startExam}
@@ -205,6 +224,13 @@ export default function TopikExamScreen() {
         setWritingQuestion(question);
         setPhase("writing");
       }}
+      examMode={examMode}
+      onExamModeChange={setExamMode}
+      selectedSkills={selectedSkills}
+      onSelectedSkillsChange={setSelectedSkills}
+      practiceDuration={practiceDuration}
+      onPracticeDurationChange={setPracticeDuration}
+      practiceError={practiceError}
     />
   );
 }

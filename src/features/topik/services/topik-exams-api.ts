@@ -1,4 +1,4 @@
-import { ApiError, apiFetch } from '@/api/client';
+import { ApiError, apiFetch, resolveMediaUrl } from '@/api/client';
 import type { Attempt } from '../../home/types/home.types';
 import type { TopikAnswers, TopikExam, TopikExamListItem, TopikQuestion, TopikSubmitResponse, WritingGradeResult, WritingOcrResult } from '../types/topik.types';
 
@@ -11,7 +11,7 @@ function normalizeQuestion(question: TopikQuestion): TopikQuestion {
     passage: question.passage ?? '',
     script: question.script ?? '',
     explanation: question.explanation ?? '',
-    imageUrl: question.imageUrl ?? '',
+    imageUrl: resolveMediaUrl(question.imageUrl),
     audioStartSec: question.audioStartSec ?? null,
     audioEndSec: question.audioEndSec ?? null,
     category: question.category ?? '',
@@ -27,13 +27,13 @@ function normalizeQuestion(question: TopikQuestion): TopikQuestion {
 
 export async function getTopikExamsRequest() {
   const exams = await apiFetch<TopikExamListItem[]>('/topik-exams');
-  return exams.map((exam) => ({ ...exam, round: exam.round ?? '', description: exam.description ?? '' }));
+  return exams.map((exam) => ({ ...exam, round: exam.round ?? '', description: exam.description ?? '', audioUrl: resolveMediaUrl(exam.audioUrl) || null }));
 }
 
 export async function getTopikExamRequest(id: string) {
   const exam = await apiFetch<TopikExam>(`/topik-exams/${encodeURIComponent(id)}`);
   const questions = (exam.questions ?? []).map(normalizeQuestion);
-  return { ...exam, round: exam.round ?? '', description: exam.description ?? '', questions, questionCount: exam.questionCount ?? questions.length };
+  return { ...exam, round: exam.round ?? '', description: exam.description ?? '', audioUrl: resolveMediaUrl(exam.audioUrl) || null, questions, questionCount: exam.questionCount ?? questions.length };
 }
 
 // The learner's own attempts: { id, examId, score, correct, total, durationSec, createdAt }
@@ -42,18 +42,26 @@ export function getTopikAttemptsRequest() {
 }
 
 // The server grades the exam.
-export function submitTopikAttemptRequest(examId: string, { answers, durationSec }: { answers: TopikAnswers; durationSec: number }) {
+export function submitTopikAttemptRequest(examId: string, { answers, questionIds, durationSec }: { answers: TopikAnswers; questionIds?: string[]; durationSec: number }) {
   return apiFetch<TopikSubmitResponse>(`/topik-exams/${encodeURIComponent(examId)}/submit`, {
     method: 'POST',
     body: {
       answers: Object.entries(answers).map(([questionId, answerIndex]) => ({ questionId, answerIndex })),
+      ...(questionIds ? { questionIds } : {}),
       durationSec,
     },
   });
 }
 
+export function explainTopikQuestionRequest(body: {
+  section: string; text: string; passage?: string; script?: string; options?: string[];
+  studentAnswer?: string; referenceAnswer?: string; correctAnswerIndex?: number; selectedAnswerIndex?: number; imageUrl?: string;
+}) {
+  return apiFetch<{ explanationVi: string }>('/ai/topik/explain-question', { method: 'POST', body });
+}
+
 export function gradeWritingRequest(body: {
-  questionNumber: 53 | 54;
+  questionNumber: 51 | 52 | 53 | 54;
   promptText: string;
   answerText: string;
 }) {
