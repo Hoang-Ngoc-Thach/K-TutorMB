@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { AuthResult } from '../../auth/types/auth.types';
@@ -8,15 +8,18 @@ import { getLearnerHomeData } from '../services/home-api';
 import type { LearnerHomeData } from '../types/home.types';
 import { showFeatureNotice } from '../utils/home-actions';
 import { s } from '../styles/home.styles';
+import { clearBiometricCredentials, getBiometricAvailability, getBiometricCredentials } from '../../auth/services/biometric-auth';
+import { useAdminNotifications } from '../../notifications/hooks/use-admin-notifications';
 
-type Props = { user: AuthResult['user']; onSignOut: () => void };
-const features: { icon: string; title: string; detail: string; href?: '/topics' | '/streak' | '/topik' | '/my-flashcards' | '/translate' }[] = [
+type Props = { user: AuthResult['user']; onSignOut: () => void; onBiometricChange?: () => void };
+const features: { icon: string; title: string; detail: string; href?: '/topics' | '/streak' | '/topik' | '/my-flashcards' | '/translate' | '/vision' }[] = [
   { icon: '가', title: 'Từ vựng', detail: 'Học từ mới theo chủ đề', href: '/topics' },
   { icon: '文', title: 'Ngữ pháp', detail: 'Ôn cấu trúc tiếng Hàn', href: '/topics' },
   { icon: 'TOPIK', title: 'Luyện TOPIK', detail: 'Đề thi đã xuất bản', href: '/topik' },
   { icon: '↻', title: 'Ôn tập', detail: 'Ôn lại từ đã học', href: '/streak' },
   { icon: '▤', title: 'Flashcard cá nhân', detail: 'Tạo và học bộ thẻ riêng', href: '/my-flashcards' },
   { icon: '한', title: 'Tra cứu & lưu', detail: 'Dịch từ bôi đen vào flashcard', href: '/translate' },
+  { icon: '📷', title: 'Quét đồ vật', detail: 'Chụp ảnh, tra từ tiếng Hàn & hỏi AI', href: '/vision' },
 ];
 function greeting(email: string) {
   const name = email.split('@')[0].split(/[._-]/)[0];
@@ -31,11 +34,14 @@ function summarize(attempts: LearnerHomeData['attempts']) {
   };
 }
 
-export function LearnerHome({ user, onSignOut }: Props) {
+export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
+  const notifications = useAdminNotifications(user.id);
   const [data, setData] = useState<LearnerHomeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [notificationTestFeedback, setNotificationTestFeedback] = useState('');
+  const [notificationTestFailed, setNotificationTestFailed] = useState(false);
   const firstFocus = useRef(true);
 
   // Reload when coming back from another screen so the streak and learned words stay fresh.
@@ -65,12 +71,59 @@ export function LearnerHome({ user, onSignOut }: Props) {
     setReloadKey((key) => key + 1);
   }
 
+  async function manageBiometricLogin() {
+    const [availability, credentials] = await Promise.all([getBiometricAvailability(), getBiometricCredentials()]);
+    if (credentials?.email.toLowerCase() === user.email.toLowerCase()) {
+      Alert.alert('Đăng nhập sinh trắc học đang bật', `Tài khoản ${user.email} có thể đăng nhập bằng ${availability.label}.`, [
+        { text: 'Tắt đăng nhập nhanh', style: 'destructive', onPress: () => { void clearBiometricCredentials().then(() => { onBiometricChange?.(); Alert.alert('Đã tắt', 'Đăng nhập sinh trắc học đã được tắt.'); }); } },
+        { text: 'Đóng', style: 'cancel' },
+      ]);
+      return;
+    }
+    if (!availability.supported) {
+      Alert.alert('Thiết bị chưa hỗ trợ', 'Thiết bị này không có phần cứng nhận diện vân tay hoặc khuôn mặt phù hợp.');
+      return;
+    }
+    if (!availability.enrolled) {
+      Alert.alert('Chưa cài sinh trắc học', 'Hãy thêm vân tay hoặc Face ID trong phần Cài đặt của thiết bị rồi thử lại.');
+      return;
+    }
+    Alert.alert(
+      'Bật đăng nhập nhanh',
+      credentials ? `Đăng nhập nhanh hiện đang lưu cho ${credentials.email}. Để bật cho ${user.email}, hãy đăng xuất rồi đăng nhập tài khoản này bằng mật khẩu.` : `Để lưu thông tin đăng nhập của ${user.email} một cách an toàn, hãy đăng xuất rồi đăng nhập lại bằng mật khẩu.`,
+      [
+        { text: 'Để sau', style: 'cancel' },
+        { text: 'Đăng xuất', onPress: onSignOut },
+      ],
+    );
+  }
+
+  async function requestNotificationPermission() {
+    await notifications.requestPermission(true);
+  }
+
+  async function testNotification() {
+    setNotificationTestFeedback('');
+    setNotificationTestFailed(false);
+    try {
+      const feedback = await notifications.sendTestNotification();
+      setNotificationTestFeedback(feedback);
+    } catch (cause) {
+      setNotificationTestFailed(true);
+      setNotificationTestFeedback(cause instanceof Error ? cause.message : 'Không thể gửi thông báo thử.');
+    }
+  }
+
   return (
     <SafeAreaView style={s.screen} edges={['top', 'left', 'right']}>
       <ScrollView style={s.flex} contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={s.container}>
           <View style={s.header}>
             <View style={s.brandGroup}><View style={s.brandMark}><Text style={s.brandMarkText}>K</Text></View><View><Text style={s.brandName}>K-Tutor</Text><Text style={s.brandCaption}>HỌC TIẾNG HÀN MỖI NGÀY</Text></View></View>
+            <Pressable style={s.bellButton} accessibilityRole="button" accessibilityLabel="Mở hộp thư thông báo" onPress={() => { notifications.setInboxOpen(true); void notifications.refresh(); }}>
+              <Text style={s.bellText}>🔔</Text>
+              {notifications.unreadCount > 0 && <View style={s.notificationBadge}><Text style={s.notificationBadgeText}>{notifications.unreadCount > 99 ? '99+' : notifications.unreadCount}</Text></View>}
+            </Pressable>
             <Pressable style={s.avatarButton} onPress={() => showFeatureNotice('Tài khoản')}><Text style={s.avatarText}>{greeting(user.email).charAt(0)}</Text></Pressable>
           </View>
           <View style={s.welcomeBlock}>
@@ -118,7 +171,7 @@ export function LearnerHome({ user, onSignOut }: Props) {
 
               <View style={s.sectionHeader}><View><Text style={s.sectionTitle}>Học gì hôm nay?</Text><Text style={s.sectionSubtitle}>Chọn một hoạt động</Text></View></View>
               <View style={s.featureGrid}>
-                {features.map((feature, index) => <Pressable key={feature.title} style={s.featureCard} onPress={() => (feature.href ? router.push(feature.href) : showFeatureNotice(feature.title))}>
+                {features.map((feature, index) => <Pressable key={feature.title} style={s.featureCard} onPress={() => (feature.href ? router.push(feature.href as never) : showFeatureNotice(feature.title))}>
                   <View style={[s.featureIcon, index === 2 && s.featureIconWarm]}><Text style={[s.featureIconText, feature.icon === 'TOPIK' && s.featureIconTopik]} numberOfLines={1}>{feature.icon}</Text></View>
                   <Text style={s.featureTitle}>{feature.title}</Text><Text style={s.featureSubtitle}>{feature.detail}</Text><Text style={s.featureArrow}>↗</Text>
                 </Pressable>)}
@@ -143,10 +196,46 @@ export function LearnerHome({ user, onSignOut }: Props) {
             </>
           )}
 
-          <View style={s.signOutRow}><Text style={s.signedInAs} numberOfLines={1}>{user.email}</Text><Pressable onPress={() => Alert.alert('Đăng xuất', 'Bạn muốn kết thúc phiên học?', [{ text: 'Ở lại', style: 'cancel' }, { text: 'Đăng xuất', style: 'destructive', onPress: onSignOut }])}><Text style={s.signOutText}>Đăng xuất</Text></Pressable></View>
+          <View style={s.signOutRow}><Text style={s.signedInAs} numberOfLines={1}>{user.email}</Text><Pressable onPress={manageBiometricLogin}><Text style={s.biometricActionText}>Sinh trắc học</Text></Pressable><Pressable onPress={() => Alert.alert('Đăng xuất', 'Bạn muốn kết thúc phiên học?', [{ text: 'Ở lại', style: 'cancel' }, { text: 'Đăng xuất', style: 'destructive', onPress: onSignOut }])}><Text style={s.signOutText}>Đăng xuất</Text></Pressable></View>
         </View>
       </ScrollView>
       <HomeTabBar items={['Trang chủ', 'Lộ trình', 'Ôn tập', 'Tài khoản']} active="Trang chủ" onSelect={(item) => (item === 'Lộ trình' ? router.push('/topics') : item === 'Ôn tập' ? router.push('/streak') : showFeatureNotice(item))} />
+      <Modal transparent visible={notifications.inboxOpen} animationType="slide" onRequestClose={() => notifications.setInboxOpen(false)}>
+        <View style={s.notificationOverlay}>
+          <View style={s.notificationSheet}>
+            <View style={s.notificationHeader}>
+              <View><Text style={s.notificationTitle}>Thông báo</Text><Text style={s.notificationSubtitle}>{notifications.unreadCount} thông báo chưa đọc</Text></View>
+              <View style={s.notificationHeaderActions}>
+                <Pressable accessibilityRole="button" onPress={() => { void testNotification(); }}><Text style={s.notificationTestButton}>Thử thông báo</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel="Đóng hộp thư" onPress={() => notifications.setInboxOpen(false)}><Text style={s.notificationClose}>Đóng</Text></Pressable>
+              </View>
+            </View>
+            {Platform.OS !== 'web' && (!notifications.permissionGranted || notifications.channelBlocked) && <View style={s.notificationPermissionWarning}>
+              <Text style={s.notificationPermissionText}>
+                {notifications.channelBlocked
+                  ? 'Danh mục thông báo của Expo Go đang bị tắt trên máy. Hãy mở Cài đặt để bật lại.'
+                  : 'Thông báo hệ thống đang bị tắt. Hãy cấp quyền để nhận tin mới trên thanh trạng thái.'}
+              </Text>
+              <Pressable style={s.notificationPermissionButton} onPress={() => { void requestNotificationPermission(); }}><Text style={s.notificationPermissionButtonText}>Cấp quyền thông báo</Text></Pressable>
+            </View>}
+            {!!notificationTestFeedback && <Text style={[s.notificationTestFeedback, notificationTestFailed && s.notificationTestFeedbackError]}>{notificationTestFeedback}</Text>}
+            {!!notifications.error && <Text style={s.notificationError}>{notifications.error}</Text>}
+            <ScrollView contentContainerStyle={s.notificationList}>
+              {notifications.items.length === 0 ? <Text style={s.notificationEmpty}>Chưa có thông báo nào.</Text> : notifications.items.map((item) => (
+                <View key={item.id} style={[s.notificationCard, !item.isRead && s.notificationUnread]}>
+                  <View style={s.notificationCardTop}><Text style={s.notificationItemTitle}>{item.title}</Text><Text style={s.notificationDate}>{new Date(item.createdAt).toLocaleDateString('vi-VN')}</Text></View>
+                  <Text style={s.notificationBody}>{item.body}</Text>
+                  <View style={s.notificationActions}>
+                    <Text style={s.notificationStatus}>{item.isRead ? `Đã đọc${item.reaction ? ` · ${item.reaction}` : ''}` : 'Chưa đọc'}</Text>
+                    {!item.isRead && <Pressable onPress={() => { void notifications.markRead(item.id); }}><Text style={s.notificationReadAction}>Đã đọc</Text></Pressable>}
+                    {['❤️', '🔥', '👍'].map((reaction) => <Pressable key={reaction} style={[s.reactionButton, item.reaction === reaction && s.reactionSelected]} onPress={() => { void notifications.markRead(item.id, reaction); }}><Text>{reaction}</Text></Pressable>)}
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { request, resendVerificationRequest } from '../services/auth-api';
 import type { AuthResult } from '../types/auth.types';
 import { s } from '../styles/auth-screen.styles';
 import { LearnerHome } from '../../home/screens/learner-home-screen';
+import { authenticateWithBiometrics, clearBiometricCredentials, getBiometricAvailability, getBiometricCredentials, saveBiometricCredentials, type BiometricAvailability, type BiometricCredentials } from '../services/biometric-auth';
 
 export default function AuthScreen() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -20,6 +21,9 @@ export default function AuthScreen() {
   const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [resending, setResending] = useState(false);
   const [session, setSession] = useState<AuthResult | null>(null);
+  const [biometricAvailability, setBiometricAvailability] = useState<BiometricAvailability>({ supported: false, enrolled: false, label: 'sinh trắc học' });
+  const [biometricCredentials, setBiometricCredentials] = useState<BiometricCredentials | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -35,6 +39,66 @@ export default function AuthScreen() {
     })();
     return () => { alive = false; };
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([getBiometricAvailability(), getBiometricCredentials()]).then(([availability, credentials]) => {
+      if (!alive) return;
+      setBiometricAvailability(availability);
+      setBiometricCredentials(credentials);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  async function offerBiometricSetup(credentials: BiometricCredentials) {
+    const availability = await getBiometricAvailability();
+    setBiometricAvailability(availability);
+    if (!availability.supported || !availability.enrolled) return;
+    const current = await getBiometricCredentials();
+    if (current?.email.toLowerCase() === credentials.email.toLowerCase()) return;
+    Alert.alert(
+      `Bật đăng nhập bằng ${availability.label}`,
+      `Bạn muốn dùng ${availability.label} để đăng nhập nhanh lần sau trên thiết bị này?`,
+      [
+        { text: 'Để sau', style: 'cancel' },
+        { text: 'Bật', onPress: () => { void (async () => {
+          try {
+            if (!await authenticateWithBiometrics(`Xác nhận bật đăng nhập bằng ${availability.label}`)) return;
+            await saveBiometricCredentials(credentials);
+            setBiometricCredentials(credentials);
+            setNotice(`Đã bật đăng nhập bằng ${availability.label}.`);
+          } catch {
+            setNotice('Không thể bật đăng nhập sinh trắc học trên thiết bị này.');
+          }
+        })(); } },
+      ],
+    );
+  }
+
+  async function loginWithBiometrics() {
+    if (biometricBusy || !biometricCredentials) return;
+    setError(''); setNotice(''); setUnverifiedEmail(''); setBiometricBusy(true);
+    try {
+      if (!await authenticateWithBiometrics(`Đăng nhập K-Tutor bằng ${biometricAvailability.label}`)) return;
+      const result = await request<AuthResult>('/auth/login', biometricCredentials);
+      await SecureStore.setItemAsync('ktutor_access_token', result.data.accessToken);
+      setSession(result.data);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : '';
+      if (message.includes('Email hoặc mật khẩu chưa đúng')) {
+        await clearBiometricCredentials();
+        setBiometricCredentials(null);
+        setError('Mật khẩu đã thay đổi. Đăng nhập bằng email và mật khẩu mới để bật lại đăng nhập nhanh.');
+      } else if (message.includes('chưa được xác minh')) {
+        setUnverifiedEmail(biometricCredentials.email);
+        setError(message);
+      } else if (/LOCKED|BLOCKED|khóa|khoá/i.test(message)) {
+        setError('Tài khoản đang bị khóa. Vui lòng liên hệ quản trị viên.');
+      } else {
+        setError(message || 'Không thể đăng nhập bằng sinh trắc học. Vui lòng thử lại.');
+      }
+    } finally { setBiometricBusy(false); }
+  }
 
   // Any authenticated API call that gets 401 sends the user back to login.
   useEffect(() => subscribeUnauthorized(() => {
@@ -70,6 +134,7 @@ export default function AuthScreen() {
         const result = await request<AuthResult>('/auth/login', { email: normalizedEmail, password });
         await SecureStore.setItemAsync('ktutor_access_token', result.data.accessToken);
         setSession(result.data);
+        await offerBiometricSetup({ email: normalizedEmail, password });
         setPassword('');
       }
     } catch (e) {
@@ -106,7 +171,7 @@ export default function AuthScreen() {
     setError('');
   }
 
-  if (session) return <LearnerHome user={session.user} onSignOut={signOut} />;
+  if (session) return <LearnerHome user={session.user} onSignOut={signOut} onBiometricChange={() => { void getBiometricCredentials().then(setBiometricCredentials); }} />;
 
   return (
     <SafeAreaView style={s.safe}>
@@ -136,6 +201,12 @@ export default function AuthScreen() {
               <Pressable style={[s.button, busy && s.buttonBusy]} onPress={submit} disabled={busy}>
                 {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</Text>}
               </Pressable>
+              {mode === 'login' && biometricCredentials && biometricAvailability.supported && biometricAvailability.enrolled && (
+                <Pressable style={s.biometricButton} onPress={loginWithBiometrics} disabled={biometricBusy || busy}>
+                  {biometricBusy ? <ActivityIndicator color="#176B57" /> : <Text style={s.biometricButtonText}>Đăng nhập bằng {biometricAvailability.label}</Text>}
+                  <Text style={s.biometricHint}>Đăng nhập nhanh cho {biometricCredentials.email}</Text>
+                </Pressable>
+              )}
               <Text style={s.footnote}>Tài khoản và dữ liệu được xác thực bởi hệ thống K-Tutor.</Text>
             </View>
 
