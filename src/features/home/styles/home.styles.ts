@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
+import { createThemedStyles } from '@/features/theme/theme-context';
 
-export const s = StyleSheet.create({
+export const s = createThemedStyles(StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F4F7FB' },
   scrollContent: { paddingBottom: 18 },
   container: { width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 18 },
@@ -65,10 +66,6 @@ export const s = StyleSheet.create({
   pathDescription: { color: '#89948F', fontSize: 9, marginTop: 4 },
   pathChevron: { color: '#98A39F', fontSize: 23 },
   pathDivider: { height: 1, backgroundColor: '#EEF1F2' },
-  signOutRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 14 },
-  signedInAs: { color: '#95A09B', fontSize: 10, flex: 1 },
-  signOutText: { color: '#B42318', fontWeight: '800', fontSize: 11 },
-  biometricActionText: { color: '#176B57', fontWeight: '800', fontSize: 11 },
   periodRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 17, marginBottom: 14 },
   periodChip: { paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: '#E7ECEF' },
   periodChipActive: { backgroundColor: '#176B57', borderColor: '#176B57' },
@@ -158,4 +155,4 @@ export const s = StyleSheet.create({
   examRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#F0F2F3' },
   examBest: { color: '#176B57', fontWeight: '800', fontSize: 9 },
   averageNote: { color: '#89948F', fontSize: 9, paddingVertical: 9 },
-});
+}));

@@ -24,6 +24,7 @@ import type {
   TopikOutcome,
 } from "../types/topik.types";
 import { s } from "../styles/topik.styles";
+import { useThemeRefresh } from '../../theme/theme-context';
 
 type Phase = "intro" | "taking" | "writing" | "result";
 type McqSubmission = Awaited<ReturnType<typeof submitTopikAttemptRequest>>;
@@ -36,6 +37,7 @@ function goToList() {
 
 // One exam flow: intro -> taking -> result.
 export default function TopikExamScreen() {
+  useThemeRefresh();
   const { examId } = useLocalSearchParams<{ examId: string }>();
   const [exam, setExam] = useState<TopikExam | null>(null);
   const [loading, setLoading] = useState(true);

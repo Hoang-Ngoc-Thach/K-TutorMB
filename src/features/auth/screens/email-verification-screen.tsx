@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAuthErrorMessage, verifyEmailRequest } from '../services/auth-api';
 import { s } from '../styles/auth-screen.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 type State =
   | { status: 'loading' }
@@ -11,6 +12,7 @@ type State =
   | { status: 'error'; message: string };
 
 export default function EmailVerificationScreen() {
+  useThemeRefresh();
   const { token } = useLocalSearchParams<{ token?: string }>();
   const requested = useRef(false);
   const [state, setState] = useState<State>(

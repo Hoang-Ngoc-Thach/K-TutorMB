@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import type { WritingDraft } from '../types/topik.types';
 import { s } from '../styles/topik.styles';
 
@@ -11,7 +11,7 @@ export function WonGoJiMatrix({ draft, disabled = false, minRows = 1, minCharact
   const [viewportHeight, setViewportHeight] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
   const [scrollY, setScrollY] = useState(0);
-  const verticalScrollRef = useRef<ScrollView>(null);
+  const verticalScrollRef = useRef<ScrollViewInstance>(null);
   const requiredRowsFor = (cols: number) => Math.max(12, minCharacters ? Math.ceil(minCharacters / cols) : minRows);
   const requiredRows = requiredRowsFor(draft.cols);
   const visibleColumns = viewportWidth ? Math.min(draft.cols, Math.max(1, Math.floor(viewportWidth / 35))) : null;

@@ -8,11 +8,13 @@ import { readBestScore, saveBestScore } from '../services/best-score';
 import type { GameFinish, GameSettings, Word } from '../types/review.types';
 import { DEFAULT_SETTINGS, buildQueue } from '../utils/review-utils';
 import { s } from '../styles/review-setup.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 type Phase = 'setup' | 'playing' | 'result';
 
 // Free vocabulary review: pick topics + game -> play -> result.
 export default function ReviewScreen() {
+  useThemeRefresh();
   const [phase, setPhase] = useState<Phase>('setup');
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
   const [pool, setPool] = useState<Word[]>([]);

@@ -9,9 +9,11 @@ import { getTopikAttemptsRequest, getTopikErrorMessage, getTopikExamsRequest } f
 import type { TopikExamListItem } from '../types/topik.types';
 import { TOPIK_LEVELS, bestAttempt } from '../utils/topik-utils';
 import { s } from '../styles/topik.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 // Published TOPIK exams the learner can pick from.
 export default function TopikListScreen() {
+  useThemeRefresh();
   const [exams, setExams] = useState<TopikExamListItem[]>([]);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [loading, setLoading] = useState(true);

@@ -1,6 +1,7 @@
 import { StyleSheet } from "react-native";
+import { createThemedStyles } from '@/features/theme/theme-context';
 
-export const s = StyleSheet.create({
+export const s = createThemedStyles(StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F4F7FB" },
   scrollContent: { flexGrow: 1, paddingBottom: 32 },
   container: {
@@ -883,4 +884,4 @@ export const s = StyleSheet.create({
   reviewPickerChipActive: { borderColor: '#176B57', backgroundColor: '#176B57' },
   reviewPickerText: { color: '#44524F', fontWeight: '900', fontSize: 12 },
   reviewPickerTextActive: { color: '#fff' },
-});
+}));

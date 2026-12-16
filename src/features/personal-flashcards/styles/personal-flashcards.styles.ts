@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
+import { createThemedStyles } from '@/features/theme/theme-context';
 
-export const s = StyleSheet.create({
+export const s = createThemedStyles(StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F4F7FB' },
   scrollContent: { flexGrow: 1, paddingBottom: 32 },
   container: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 12 },
@@ -77,4 +78,4 @@ export const s = StyleSheet.create({
   deckChoiceActive: { backgroundColor: '#176B57', borderColor: '#176B57' },
   deckChoiceText: { color: '#44524F', fontWeight: '800', fontSize: 11 },
   deckChoiceTextActive: { color: '#fff' },
-});
+}));

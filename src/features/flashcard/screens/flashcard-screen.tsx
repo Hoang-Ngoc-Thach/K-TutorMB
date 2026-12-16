@@ -7,8 +7,10 @@ import { FlashcardSummary } from '../components/flashcard-summary';
 import { getVocabulariesRequest, getVocabularyErrorMessage } from '../services/vocabularies-api';
 import type { Rating, Vocabulary } from '../types/flashcard.types';
 import { s } from '../styles/flashcard.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 export default function FlashcardScreen() {
+  useThemeRefresh();
   const { topicId } = useLocalSearchParams<{ topicId: string }>();
   const [vocabularies, setVocabularies] = useState<Vocabulary[]>([]);
   const [isLoading, setIsLoading] = useState(true);

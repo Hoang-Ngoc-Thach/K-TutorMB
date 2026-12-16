@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SpeakButton } from '../../audio/components/speak-button';
 import {
@@ -12,13 +12,15 @@ import {
 } from '../services/personal-flashcards-api';
 import type { PersonalDeck, TranslationResult } from '../types/personal-flashcards.types';
 import { s } from '../styles/personal-flashcards.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 type Selection = { start: number; end: number };
+type Props = { initialText?: string };
 
-export default function TranslateScreen() {
-  const { text: initialText } = useLocalSearchParams<{ text?: string }>();
-  const [sourceText, setSourceText] = useState('');
-  const [selection, setSelection] = useState<Selection>({ start: 0, end: 0 });
+export default function TranslateScreen({ initialText = '' }: Props) {
+  useThemeRefresh();
+  const [sourceText, setSourceText] = useState(initialText);
+  const [selection, setSelection] = useState<Selection>({ start: 0, end: initialText.length });
   const [result, setResult] = useState<TranslationResult | null>(null);
   const [decks, setDecks] = useState<PersonalDeck[]>([]);
   const [deckId, setDeckId] = useState('');
@@ -36,15 +38,6 @@ export default function TranslateScreen() {
       })
       .catch((cause) => setError(getPersonalFlashcardErrorMessage(cause)));
   }, []);
-
-  useEffect(() => {
-    if (typeof initialText !== 'string' || !initialText.trim()) return;
-    setSourceText(initialText);
-    setSelection({ start: 0, end: initialText.length });
-    setResult(null);
-    setError('');
-    setNotice('');
-  }, [initialText]);
 
   const selectedText = useMemo(() => {
     if (selection.end <= selection.start) return '';

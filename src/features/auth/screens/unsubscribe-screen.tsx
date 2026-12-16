@@ -4,10 +4,12 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAuthErrorMessage, unsubscribeRequest } from '../services/auth-api';
 import { s } from '../styles/auth-screen.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 type State = 'ready' | 'working' | 'done' | 'error';
 
 export default function UnsubscribeScreen() {
+  useThemeRefresh();
   const { token } = useLocalSearchParams<{ token?: string }>();
   const [state, setState] = useState<State>(token ? 'ready' : 'error');
   const [error, setError] = useState(token ? '' : 'Liên kết hủy nhận email không hợp lệ.');

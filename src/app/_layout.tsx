@@ -1,6 +1,9 @@
 import { Stack } from 'expo-router';
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { StatusBar } from 'expo-status-bar';
+import { AuthSessionProvider } from '@/features/auth/auth-session';
+import { ThemeProvider, useAppTheme } from '@/features/theme/theme-context';
 
 if (Platform.OS !== 'web') {
   Notifications.setNotificationHandler({
@@ -14,5 +17,19 @@ if (Platform.OS !== 'web') {
 }
 
 export default function RootLayout() {
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#F4F7FB' } }} />;
+  return (
+    <ThemeProvider>
+      <AuthSessionProvider>
+        <ThemedNavigation />
+      </AuthSessionProvider>
+    </ThemeProvider>
+  );
+}
+
+function ThemedNavigation() {
+  const theme = useAppTheme();
+  return <>
+    <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: theme.colors.background } }} />
+  </>;
 }

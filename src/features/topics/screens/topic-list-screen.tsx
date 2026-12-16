@@ -7,8 +7,10 @@ import { getLevelErrorMessage, getLevelsRequest } from '../services/levels-api';
 import { getTopicErrorMessage, getTopicsRequest } from '../services/topics-api';
 import type { Level, Topic } from '../types/topics.types';
 import { s } from '../styles/topic-list.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 export default function TopicListScreen() {
+  useThemeRefresh();
   const { levelId: initialLevelId } = useLocalSearchParams<{ levelId?: string }>();
   const [levels, setLevels] = useState<Level[]>([]);
   const [selectedLevelId, setSelectedLevelId] = useState('');

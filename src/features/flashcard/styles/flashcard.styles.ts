@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
+import { createThemedStyles } from '@/features/theme/theme-context';
 
-export const s = StyleSheet.create({
+export const s = createThemedStyles(StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#F4F7FB' },
   scrollContent: { flexGrow: 1, paddingBottom: 28 },
   container: { flex: 1, width: '100%', maxWidth: 600, alignSelf: 'center', paddingHorizontal: 22, paddingTop: 12 },
@@ -55,4 +56,4 @@ export const s = StyleSheet.create({
   primaryButtonText: { color: '#fff', fontWeight: '800', fontSize: 13 },
   outlineButton: { height: 46, borderRadius: 12, borderWidth: 1, borderColor: '#E1E7EB', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   outlineButtonText: { color: '#44524F', fontWeight: '800', fontSize: 13 },
-});
+}));

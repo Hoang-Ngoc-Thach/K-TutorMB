@@ -1,6 +1,7 @@
 import { StyleSheet } from "react-native";
+import { createThemedStyles } from '@/features/theme/theme-context';
 
-export const s = StyleSheet.create({
+export const s = createThemedStyles(StyleSheet.create({
   game: {
     width: "100%",
     maxWidth: 600,
@@ -251,4 +252,4 @@ export const s = StyleSheet.create({
     fontSize: 13,
     textAlign: "center",
   },
-});
+}));

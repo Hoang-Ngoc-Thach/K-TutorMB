@@ -21,8 +21,10 @@ import {
 import type { Grammar } from "../types/grammar.types";
 import { grammarContentToText } from "../utils/grammar-text";
 import { s } from "../styles/grammar.styles";
+import { useThemeRefresh } from '../../theme/theme-context';
 
 export default function GrammarScreen() {
+  useThemeRefresh();
   const { topicId } = useLocalSearchParams<{ topicId: string }>();
   const [topic, setTopic] = useState<Topic | null>(null);
   const [grammars, setGrammars] = useState<Grammar[]>([]);

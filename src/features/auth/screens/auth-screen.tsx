@@ -4,6 +4,8 @@ import * as SecureStore from 'expo-secure-store';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { subscribeUnauthorized } from '@/api/client';
+import { useAuthSession } from '../auth-session';
+import { useThemeRefresh } from '../../theme/theme-context';
 import { request, resendVerificationRequest } from '../services/auth-api';
 import type { AuthResult } from '../types/auth.types';
 import { s } from '../styles/auth-screen.styles';
@@ -11,6 +13,7 @@ import { LearnerHome } from '../../home/screens/learner-home-screen';
 import { authenticateWithBiometrics, clearBiometricCredentials, getBiometricAvailability, getBiometricCredentials, saveBiometricCredentials, type BiometricAvailability, type BiometricCredentials } from '../services/biometric-auth';
 
 export default function AuthScreen() {
+  useThemeRefresh();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,25 +23,10 @@ export default function AuthScreen() {
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState('');
   const [unverifiedEmail, setUnverifiedEmail] = useState('');
   const [resending, setResending] = useState(false);
-  const [session, setSession] = useState<AuthResult | null>(null);
+  const { session, ready: sessionReady, setSession, signOut } = useAuthSession();
   const [biometricAvailability, setBiometricAvailability] = useState<BiometricAvailability>({ supported: false, enrolled: false, label: 'sinh trắc học' });
   const [biometricCredentials, setBiometricCredentials] = useState<BiometricCredentials | null>(null);
   const [biometricBusy, setBiometricBusy] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const token = await SecureStore.getItemAsync('ktutor_access_token');
-        if (!token) return;
-        const result = await request<AuthResult['user']>('/auth/me', undefined, token);
-        if (alive) setSession({ accessToken: token, user: result.data });
-      } catch {
-        await SecureStore.deleteItemAsync('ktutor_access_token');
-      }
-    })();
-    return () => { alive = false; };
-  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -102,10 +90,10 @@ export default function AuthScreen() {
 
   // Any authenticated API call that gets 401 sends the user back to login.
   useEffect(() => subscribeUnauthorized(() => {
-    setSession(null);
+    void signOut();
     setError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
     if (router.canGoBack()) router.dismissAll();
-  }), []);
+  }), [signOut]);
 
   async function submit() {
     setError('');
@@ -164,14 +152,8 @@ export default function AuthScreen() {
     }
   }
 
-  async function signOut() {
-    await SecureStore.deleteItemAsync('ktutor_access_token');
-    setSession(null);
-    setNotice('Bạn đã đăng xuất.');
-    setError('');
-  }
-
-  if (session) return <LearnerHome user={session.user} onSignOut={signOut} onBiometricChange={() => { void getBiometricCredentials().then(setBiometricCredentials); }} />;
+  if (session) return <LearnerHome user={session.user} />;
+  if (!sessionReady) return <SafeAreaView style={s.safe}><ActivityIndicator color="#176B57" /></SafeAreaView>;
 
   return (
     <SafeAreaView style={s.safe}>

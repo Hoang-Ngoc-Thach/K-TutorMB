@@ -12,11 +12,13 @@ import {
 } from '../services/personal-flashcards-api';
 import type { PersonalCard, PersonalDeck } from '../types/personal-flashcards.types';
 import { s } from '../styles/personal-flashcards.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 type CardForm = { word: string; meaning: string; example: string; note: string };
 const emptyForm: CardForm = { word: '', meaning: '', example: '', note: '' };
 
 export default function PersonalDeckScreen() {
+  useThemeRefresh();
   const { deckId } = useLocalSearchParams<{ deckId: string }>();
   const [deck, setDeck] = useState<PersonalDeck | null>(null);
   const [loading, setLoading] = useState(true);

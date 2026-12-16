@@ -11,10 +11,12 @@ import {
 } from '../services/personal-flashcards-api';
 import type { PersonalDeck } from '../types/personal-flashcards.types';
 import { s } from '../styles/personal-flashcards.styles';
+import { useThemeRefresh } from '../../theme/theme-context';
 
 type DeckForm = { title: string; description: string };
 
 export default function PersonalFlashcardsScreen() {
+  useThemeRefresh();
   const [decks, setDecks] = useState<PersonalDeck[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

@@ -5,7 +5,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { getVocabulariesRequest, getVocabularyErrorMessage } from '../../flashcard/services/vocabularies-api';
 import { getLevelErrorMessage, getLevelsRequest } from '../../topics/services/levels-api';
 import { getTopicErrorMessage, getTopicsRequest } from '../../topics/services/topics-api';
-import { getLearnedRequest } from '../../study/services/study-api';
 import type { Level, Topic } from '../../topics/types/topics.types';
 import { readBestScore } from '../services/best-score';
 import type { GameSettings, GameType, Word } from '../types/review.types';
@@ -35,9 +34,6 @@ type Props = { onStart: (words: Word[], settings: GameSettings) => void };
 
 // Setup of the free review: pick level, topics, game, speed and number of words.
 export function ReviewSetup({ onStart }: Props) {
-  const [learnedRefs, setLearnedRefs] = useState<{ vocabularyId: string; topicId: string }[]>([]);
-  const [learnedLoading, setLearnedLoading] = useState(true);
-  const [reviewSource, setReviewSource] = useState<'learned' | 'topics'>('learned');
   const [levels, setLevels] = useState<Level[]>([]);
   const [selectedLevelId, setSelectedLevelId] = useState('');
   const [topics, setTopics] = useState<Topic[]>([]);
@@ -54,19 +50,6 @@ export function ReviewSetup({ onStart }: Props) {
     readBestScore(settings.game).then((score) => { if (active) setBestScore(score); });
     return () => { active = false; };
   }, [settings.game]);
-
-  useEffect(() => {
-    let active = true;
-    getLearnedRequest().then((response) => {
-      if (!active) return;
-      const refs = Array.isArray(response?.items) ? response.items : [];
-      setLearnedRefs(refs);
-      setReviewSource(refs.length >= 2 ? 'learned' : 'topics');
-    }).catch(() => {
-      if (active) setReviewSource('topics');
-    }).finally(() => { if (active) setLearnedLoading(false); });
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -116,10 +99,7 @@ export function ReviewSetup({ onStart }: Props) {
 
   const selectableTopics = topics.filter((topic) => (topic.vocabularyCount ?? 0) > 0);
   const totalWords = topics.filter((topic) => selectedTopicIds.includes(topic.id)).reduce((sum, topic) => sum + (topic.vocabularyCount ?? 0), 0);
-  const sourceReady = reviewSource === 'learned'
-    ? learnedRefs.length >= 2 && !learnedLoading
-    : totalWords >= 2 && !topicsLoading;
-  const canStart = sourceReady && !starting;
+  const canStart = totalWords >= 2 && !starting && !topicsLoading;
   const allSelected = selectableTopics.length > 0 && selectedTopicIds.length === selectableTopics.length;
 
   function selectLevel(levelId: string) {
@@ -139,14 +119,10 @@ export function ReviewSetup({ onStart }: Props) {
     setErrorMessage('');
     try {
       // The API returns the vocabulary of one topic per request.
-      const topicIds = reviewSource === 'learned'
-        ? [...new Set(learnedRefs.map((item) => item.topicId))]
-        : selectedTopicIds;
-      const lists = await Promise.all(topicIds.map((topicId) => getVocabulariesRequest(topicId)));
+      const lists = await Promise.all(selectedTopicIds.map((topicId) => getVocabulariesRequest(topicId)));
       const unique = new Map<string, Word>();
       lists.flat().forEach((vocabulary) => unique.set(vocabulary.id, vocabulary));
-      const learnedIds = new Set(learnedRefs.map((item) => item.vocabularyId));
-      const words = [...unique.values()].filter((word) => reviewSource !== 'learned' || learnedIds.has(word.id));
+      const words = [...unique.values()];
 
       if (words.length < 2) {
         setErrorMessage('Cần ít nhất 2 từ vựng để chơi. Hãy chọn thêm chủ đề.');
@@ -171,14 +147,7 @@ export function ReviewSetup({ onStart }: Props) {
           <Text style={s.subtitle}>Chọn chủ đề và một trò chơi để ôn lại các từ vựng đã học. Trả lời đúng liên tiếp để tăng combo và phá kỷ lục của chính bạn.</Text>
           {bestScore > 0 && <Text style={s.bestText}>Điểm cao nhất ở trò này: {bestScore}</Text>}
 
-          <View style={s.optionRow}>
-            <Pressable style={[s.optionChip, reviewSource === 'learned' && s.chipActive]} disabled={learnedLoading || learnedRefs.length < 2} onPress={() => setReviewSource('learned')}><Text style={[s.chipText, reviewSource === 'learned' && s.chipTextActive]}>Từ đã học ({learnedRefs.length})</Text></Pressable>
-            <Pressable style={[s.optionChip, reviewSource === 'topics' && s.chipActive]} onPress={() => setReviewSource('topics')}><Text style={[s.chipText, reviewSource === 'topics' && s.chipTextActive]}>Chọn chủ đề</Text></Pressable>
-          </View>
-
-          {reviewSource === 'learned' ? (
-            <View style={[s.stateCard, { marginTop: 18 }]}><Text style={s.stateText}>{learnedLoading ? 'Đang tải danh sách từ đã học...' : `Sẽ ôn ${learnedRefs.length} từ đã đánh dấu học.`}</Text></View>
-          ) : levelsLoading ? (
+          {levelsLoading ? (
             <View style={[s.stateCard, { marginTop: 24 }]}><ActivityIndicator color="#176B57" /><Text style={s.stateText}>Đang tải...</Text></View>
           ) : levels.length === 0 ? (
             <View style={[s.stateCard, { marginTop: 24 }]}>

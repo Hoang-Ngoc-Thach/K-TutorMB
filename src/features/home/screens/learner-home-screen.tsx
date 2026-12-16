@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { AuthResult } from '../../auth/types/auth.types';
@@ -8,17 +8,16 @@ import { getLearnerHomeData } from '../services/home-api';
 import type { LearnerHomeData } from '../types/home.types';
 import { showFeatureNotice } from '../utils/home-actions';
 import { s } from '../styles/home.styles';
-import { clearBiometricCredentials, getBiometricAvailability, getBiometricCredentials } from '../../auth/services/biometric-auth';
+import { useThemeRefresh } from '../../theme/theme-context';
 import { useAdminNotifications } from '../../notifications/hooks/use-admin-notifications';
 
-type Props = { user: AuthResult['user']; onSignOut: () => void; onBiometricChange?: () => void };
-const features: { icon: string; title: string; detail: string; href?: '/topics' | '/review' | '/topik' | '/my-flashcards' | '/translate' | '/vision' }[] = [
+type Props = { user: AuthResult['user'] };
+const features: { icon: string; title: string; detail: string; href?: '/topics' | '/review' | '/topik' | '/my-flashcards' | '/vision' }[] = [
   { icon: '가', title: 'Từ vựng', detail: 'Học từ mới theo chủ đề', href: '/topics' },
   { icon: '文', title: 'Ngữ pháp', detail: 'Ôn cấu trúc tiếng Hàn', href: '/topics' },
   { icon: 'TOPIK', title: 'Luyện TOPIK', detail: 'Đề thi đã xuất bản', href: '/topik' },
   { icon: '↻', title: 'Ôn tập từ vựng', detail: 'Ôn lại từ đã học', href: '/review' },
   { icon: '▤', title: 'Flashcard cá nhân', detail: 'Tạo và học bộ thẻ riêng', href: '/my-flashcards' },
-  { icon: '한', title: 'Tra cứu & lưu', detail: 'Dịch từ bôi đen vào flashcard', href: '/translate' },
   { icon: '📷', title: 'Quét đồ vật', detail: 'Chụp ảnh, tra từ tiếng Hàn & hỏi AI', href: '/vision' },
 ];
 function greeting(email: string) {
@@ -34,7 +33,8 @@ function summarize(attempts: LearnerHomeData['attempts']) {
   };
 }
 
-export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
+export function LearnerHome({ user }: Props) {
+  useThemeRefresh();
   const notifications = useAdminNotifications(user.id);
   const [data, setData] = useState<LearnerHomeData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -70,33 +70,6 @@ export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
     setReloadKey((key) => key + 1);
   }
 
-  async function manageBiometricLogin() {
-    const [availability, credentials] = await Promise.all([getBiometricAvailability(), getBiometricCredentials()]);
-    if (credentials?.email.toLowerCase() === user.email.toLowerCase()) {
-      Alert.alert('Đăng nhập sinh trắc học đang bật', `Tài khoản ${user.email} có thể đăng nhập bằng ${availability.label}.`, [
-        { text: 'Tắt đăng nhập nhanh', style: 'destructive', onPress: () => { void clearBiometricCredentials().then(() => { onBiometricChange?.(); Alert.alert('Đã tắt', 'Đăng nhập sinh trắc học đã được tắt.'); }); } },
-        { text: 'Đóng', style: 'cancel' },
-      ]);
-      return;
-    }
-    if (!availability.supported) {
-      Alert.alert('Thiết bị chưa hỗ trợ', 'Thiết bị này không có phần cứng nhận diện vân tay hoặc khuôn mặt phù hợp.');
-      return;
-    }
-    if (!availability.enrolled) {
-      Alert.alert('Chưa cài sinh trắc học', 'Hãy thêm vân tay hoặc Face ID trong phần Cài đặt của thiết bị rồi thử lại.');
-      return;
-    }
-    Alert.alert(
-      'Bật đăng nhập nhanh',
-      credentials ? `Đăng nhập nhanh hiện đang lưu cho ${credentials.email}. Để bật cho ${user.email}, hãy đăng xuất rồi đăng nhập tài khoản này bằng mật khẩu.` : `Để lưu thông tin đăng nhập của ${user.email} một cách an toàn, hãy đăng xuất rồi đăng nhập lại bằng mật khẩu.`,
-      [
-        { text: 'Để sau', style: 'cancel' },
-        { text: 'Đăng xuất', onPress: onSignOut },
-      ],
-    );
-  }
-
   async function requestNotificationPermission() {
     await notifications.requestPermission(true);
   }
@@ -123,7 +96,7 @@ export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
               <Text style={s.bellText}>🔔</Text>
               {notifications.unreadCount > 0 && <View style={s.notificationBadge}><Text style={s.notificationBadgeText}>{notifications.unreadCount > 99 ? '99+' : notifications.unreadCount}</Text></View>}
             </Pressable>
-            <Pressable style={s.avatarButton} onPress={() => showFeatureNotice('Tài khoản')}><Text style={s.avatarText}>{greeting(user.email).charAt(0)}</Text></Pressable>
+            <Pressable style={s.avatarButton} onPress={() => router.push('/account')} accessibilityRole="button" accessibilityLabel="Mở tài khoản"><Text style={s.avatarText}>{greeting(user.email).charAt(0)}</Text></Pressable>
           </View>
           <View style={s.welcomeBlock}>
             <Text style={s.eyebrow}>KHÔNG GIAN HỌC TẬP</Text>
@@ -193,10 +166,9 @@ export function LearnerHome({ user, onSignOut, onBiometricChange }: Props) {
             </>
           )}
 
-          <View style={s.signOutRow}><Text style={s.signedInAs} numberOfLines={1}>{user.email}</Text><Pressable onPress={manageBiometricLogin}><Text style={s.biometricActionText}>Sinh trắc học</Text></Pressable><Pressable onPress={() => Alert.alert('Đăng xuất', 'Bạn muốn kết thúc phiên học?', [{ text: 'Ở lại', style: 'cancel' }, { text: 'Đăng xuất', style: 'destructive', onPress: onSignOut }])}><Text style={s.signOutText}>Đăng xuất</Text></Pressable></View>
         </View>
       </ScrollView>
-      <HomeTabBar items={['Trang chủ', 'Lộ trình', 'Ôn tập', 'Tài khoản']} active="Trang chủ" onSelect={(item) => (item === 'Lộ trình' ? router.push('/topics') : item === 'Ôn tập' ? router.push('/review') : showFeatureNotice(item))} />
+      <HomeTabBar items={['Trang chủ', 'Lộ trình', 'Ôn tập', 'Tài khoản']} active="Trang chủ" onSelect={(item) => (item === 'Lộ trình' ? router.push('/topics') : item === 'Ôn tập' ? router.push('/review') : item === 'Tài khoản' ? router.push('/account') : undefined)} />
       <Modal transparent visible={notifications.inboxOpen} animationType="slide" onRequestClose={() => notifications.setInboxOpen(false)}>
         <View style={s.notificationOverlay}>
           <View style={s.notificationSheet}>

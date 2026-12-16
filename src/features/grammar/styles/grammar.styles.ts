@@ -1,6 +1,7 @@
 import { StyleSheet } from "react-native";
+import { createThemedStyles } from '@/features/theme/theme-context';
 
-export const s = StyleSheet.create({
+export const s = createThemedStyles(StyleSheet.create({
   screen: { flex: 1, backgroundColor: "#F4F7FB" },
   scrollContent: { paddingBottom: 28 },
   container: {
@@ -94,4 +95,4 @@ export const s = StyleSheet.create({
   exampleHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   exampleKorean: { color: "#172E2A", fontWeight: "800", fontSize: 16 },
   exampleMeaning: { color: "#5B6A66", fontSize: 13, marginTop: 4 },
-});
+}));
