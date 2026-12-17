@@ -52,16 +52,10 @@ export function resendVerificationRequest(email: string) {
   return request<{ requested: true }>("/auth/resend-verification", { email });
 }
 
-export function unsubscribeRequest(token: string) {
-  return request<{ unsubscribed: true }>("/reminders/unsubscribe", { token });
-}
-
 export function getAuthErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : "";
   if (message === "INVALID_OR_EXPIRED_TOKEN")
     return "Liên kết xác nhận không hợp lệ hoặc đã hết hạn.";
-  if (message === "INVALID_UNSUBSCRIBE_TOKEN")
-    return "Liên kết hủy nhận email không hợp lệ.";
   if (message === "EMAIL_NOT_VERIFIED")
     return "Email chưa được xác minh. Hãy xác minh email rồi đăng nhập.";
   return message || "Đã có lỗi xảy ra. Vui lòng thử lại.";
