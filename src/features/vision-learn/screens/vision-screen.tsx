@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SpeakButton } from '../../audio/components/speak-button';
 import { createPersonalCardRequest, createPersonalDeckRequest, getPersonalDecksRequest } from '../../personal-flashcards/services/personal-flashcards-api';
@@ -15,6 +15,8 @@ type ChatItem = { role: 'user' | 'model'; text: string; relatedWords?: VisionRep
 
 export default function VisionScreen() {
   useThemeRefresh();
+  const { autoCamera } = useLocalSearchParams<{ autoCamera?: string }>();
+  const autoTriggeredRef = useRef(false);
   const [image, setImage] = useState<Picked | null>(null);
   const [result, setResult] = useState<VisionResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -32,6 +34,13 @@ export default function VisionScreen() {
   useEffect(() => {
     getPersonalDecksRequest().then((items) => { setDecks(items); setDeckId(items[0]?.id ?? ''); }).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (autoCamera === '1' && !autoTriggeredRef.current) {
+      autoTriggeredRef.current = true;
+      void takePhoto();
+    }
+  }, [autoCamera]);
 
   useEffect(() => {
     const subscription = Keyboard.addListener('keyboardDidShow', () => {

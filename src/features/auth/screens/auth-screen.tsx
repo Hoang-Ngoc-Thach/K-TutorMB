@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import { SymbolView } from 'expo-symbols';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { subscribeUnauthorized } from '@/api/client';
@@ -11,6 +12,8 @@ import type { AuthResult } from '../types/auth.types';
 import { s } from '../styles/auth-screen.styles';
 import { LearnerHome } from '../../home/screens/learner-home-screen';
 import { authenticateWithBiometrics, clearBiometricCredentials, getBiometricAvailability, getBiometricCredentials, saveBiometricCredentials, type BiometricAvailability, type BiometricCredentials } from '../services/biometric-auth';
+import { loginWithFaceAuth, type FaceImagePayload } from '../services/face-auth';
+import { FaceScannerModal } from '../components/face-scanner-modal';
 
 export default function AuthScreen() {
   useThemeRefresh();
@@ -27,6 +30,7 @@ export default function AuthScreen() {
   const [biometricAvailability, setBiometricAvailability] = useState<BiometricAvailability>({ supported: false, enrolled: false, label: 'sinh trắc học' });
   const [biometricCredentials, setBiometricCredentials] = useState<BiometricCredentials | null>(null);
   const [biometricBusy, setBiometricBusy] = useState(false);
+  const [faceScannerVisible, setFaceScannerVisible] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -39,10 +43,10 @@ export default function AuthScreen() {
   }, []);
 
   async function offerBiometricSetup(credentials: BiometricCredentials) {
-    const availability = await getBiometricAvailability();
+    const availability = await getBiometricAvailability();//kiểm tra thiết bị có hỗ trợ sinh trắc học không
     setBiometricAvailability(availability);
     if (!availability.supported || !availability.enrolled) return;
-    const current = await getBiometricCredentials();
+    const current = await getBiometricCredentials();//lấy thông tin đăng nhập sinh trắc học hiện tại của máy
     if (current?.email.toLowerCase() === credentials.email.toLowerCase()) return;
     Alert.alert(
       `Bật đăng nhập bằng ${availability.label}`,
@@ -86,6 +90,21 @@ export default function AuthScreen() {
         setError(message || 'Không thể đăng nhập bằng sinh trắc học. Vui lòng thử lại.');
       }
     } finally { setBiometricBusy(false); }
+  }
+
+  function openFaceLogin() {
+    if (busy || biometricBusy) return;
+    setError('');
+    setNotice('');
+    setUnverifiedEmail('');
+    setFaceScannerVisible(true);
+  }
+
+  async function handleFaceLoginFrame(photo: FaceImagePayload) {
+    const result = await loginWithFaceAuth(photo);
+    await SecureStore.setItemAsync('ktutor_access_token', result.accessToken);
+    setFaceScannerVisible(false);
+    setSession(result);
   }
 
   // Any authenticated API call that gets 401 sends the user back to login.
@@ -180,13 +199,47 @@ export default function AuthScreen() {
                   <Text style={s.resendButtonText}>{resending ? 'Đang gửi lại...' : 'Gửi lại email xác nhận'}</Text>
                 </Pressable>
               )}
-              <Pressable style={[s.button, busy && s.buttonBusy]} onPress={submit} disabled={busy}>
-                {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</Text>}
-              </Pressable>
-              {mode === 'login' && biometricCredentials && biometricAvailability.supported && biometricAvailability.enrolled && (
-                <Pressable style={s.biometricButton} onPress={loginWithBiometrics} disabled={biometricBusy || busy}>
-                  {biometricBusy ? <ActivityIndicator color="#176B57" /> : <Text style={s.biometricButtonText}>Đăng nhập bằng {biometricAvailability.label}</Text>}
-                  <Text style={s.biometricHint}>Đăng nhập nhanh cho {biometricCredentials.email}</Text>
+              {mode === 'login' ? (
+                <View style={s.loginRow}>
+                  <Pressable style={[s.button, s.loginRowButton, busy && s.buttonBusy]} onPress={submit} disabled={busy}>
+                    {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>Đăng nhập</Text>}
+                  </Pressable>
+                  <Pressable
+                    style={[s.iconAuthButton, (biometricBusy || busy) && s.buttonBusy]}
+                    onPress={openFaceLogin}
+                    disabled={biometricBusy || busy}
+                    accessibilityRole="button"
+                    accessibilityLabel="Đăng nhập bằng khuôn mặt"
+                  >
+                    <SymbolView
+                      name={{ ios: 'faceid', android: 'face', web: 'face' }}
+                      size={24}
+                      tintColor="#176B57"
+                    />
+                  </Pressable>
+                  {biometricCredentials && biometricAvailability.supported && biometricAvailability.enrolled && (
+                    <Pressable
+                      style={[s.iconAuthButton, (biometricBusy || busy) && s.buttonBusy]}
+                      onPress={loginWithBiometrics}
+                      disabled={biometricBusy || busy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Đăng nhập bằng ${biometricAvailability.label}`}
+                    >
+                      {biometricBusy ? (
+                        <ActivityIndicator color="#176B57" />
+                      ) : (
+                        <SymbolView
+                          name={{ ios: 'touchid', android: 'fingerprint', web: 'fingerprint' }}
+                          size={24}
+                          tintColor="#176B57"
+                        />
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+              ) : (
+                <Pressable style={[s.button, busy && s.buttonBusy]} onPress={submit} disabled={busy}>
+                  {busy ? <ActivityIndicator color="#fff" /> : <Text style={s.buttonText}>Tạo tài khoản</Text>}
                 </Pressable>
               )}
               <Text style={s.footnote}>Tài khoản và dữ liệu được xác thực bởi hệ thống K-Tutor.</Text>
@@ -195,6 +248,13 @@ export default function AuthScreen() {
           <Text style={s.footer}>HỌC TỐT HƠN, MỖI NGÀY MỘT CHÚT</Text>
         </ScrollView>
       </KeyboardAvoidingView>
+      <FaceScannerModal
+        visible={faceScannerVisible}
+        title="Đăng nhập bằng khuôn mặt"
+        subtitle="Giữ mặt thẳng vào khung hình, hệ thống sẽ tự động quét"
+        onClose={() => setFaceScannerVisible(false)}
+        onScanFrame={handleFaceLoginFrame}
+      />
     </SafeAreaView>
   );
 }

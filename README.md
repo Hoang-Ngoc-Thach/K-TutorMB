@@ -1,56 +1,73 @@
-# Welcome to your Expo app 👋
+# K-TutorMB (K-Tutor Mobile)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Mobile client for **K-Tutor** built with **Expo (React Native)** and **Expo Router**. It shares the same accounts, learning progress, flashcards, and TOPIK exams with the K-Tutor web app, plus mobile-first features:
 
-## Get started
+* **Auto-Scan Face Login** (`expo-camera` + K-Tutor `ai-service/face`) — works on any phone with a front camera, even when the device OS does not expose face biometrics.
+* **Device Biometric Quick Login** (`expo-local-authentication` + `expo-secure-store`).
+* **Camera Object Scan & Vocabulary Learning** (center scan button on the bottom bar).
+* **Flashcards, Personal Decks, Review Games, TOPIK Practice & Writing**.
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## Prerequisites
 
-2. Start the app
+* **Node.js** `>= 20` and **npm**
+* **Expo Go** installed on your iOS or Android phone (or Android Studio Emulator / Xcode Simulator)
+* **K-Tutor Backend** running (see the [K-Tutor repository](https://github.com/Hoang-Ngoc-Thach/K-Tutor))
+  * Also run `K-Tutor/ai-service/face/main.py` (port `8002`) if you want to use **Face Login**.
+  * Set `GEMINI_API_KEY` in `K-Tutor/backend/.env` if you want to use **Camera Object Scan / AI Translate**.
 
-   ```bash
-   npx expo start
-   ```
+---
 
-In the output, you'll find options to open the app in a
+## Setup & Run
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+### 1. Clone & Install Dependencies
 
 ```bash
-npm run reset-project
+git clone https://github.com/Hoang-Ngoc-Thach/K-TutorMB.git
+cd K-TutorMB
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+### 2. Configure Environment Variables (`.env`)
 
-### Other setup steps
+Copy `.env.example` to `.env`:
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+cp .env.example .env   # PowerShell: Copy-Item .env.example .env
+```
 
-## Learn more
+`.env.example` contains:
 
-To learn more about developing your project with Expo, look at the following resources:
+```env
+EXPO_PUBLIC_API_URL=http://192.168.1.10:3000/api/v1
+```
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Update `EXPO_PUBLIC_API_URL` according to where you run the app:
 
-## Join the community
+* **Physical phone via Expo Go (same Wi-Fi as your PC):** replace `192.168.1.10` with your computer's local IPv4 address (`ipconfig` on Windows, `ifconfig` on macOS/Linux), e.g. `http://192.168.1.45:3000/api/v1`.
+* **Android Emulator:** `http://10.0.2.2:3000/api/v1`
+* **iOS Simulator / Web:** `http://localhost:3000/api/v1`
 
-Join our community of developers creating universal apps.
+### 3. Start the App
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npx expo start
+```
+
+From the Expo CLI menu:
+* Scan the QR code with **Expo Go** (Android) or the **Camera** app (iOS).
+* Or press `a` (Android Emulator), `i` (iOS Simulator), or `w` (Web).
+
+---
+
+## Useful Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm start` | Start Expo dev server (`expo start`) |
+| `npm run android` | Start on Android |
+| `npm run ios` | Start on iOS |
+| `npm run web` | Start on Web |
+| `npm run lint` | Run ESLint (`expo lint`) |
+| `npx tsc --noEmit` | Run TypeScript typecheck |

@@ -6,6 +6,8 @@ import { HomeTabBar } from '../home/components/home-tab-bar';
 import { useAuthSession } from '../auth/auth-session';
 import { createAccountStyles } from './account.styles';
 import { clearBiometricCredentials, getBiometricAvailability, getBiometricCredentials, type BiometricAvailability, type BiometricCredentials } from '../auth/services/biometric-auth';
+import { enrollFaceAuth, getFaceAuthErrorMessage, getFaceAuthStatus, removeFaceAuth, type FaceImagePayload } from '../auth/services/face-auth';
+import { FaceScannerModal } from '../auth/components/face-scanner-modal';
 import { useAppTheme } from '../theme/theme-context';
 
 export default function AccountScreen() {
@@ -14,20 +16,66 @@ export default function AccountScreen() {
   const styles = useMemo(() => createAccountStyles(theme.colors, theme.isDark), [theme.colors, theme.isDark]);
   const [availability, setAvailability] = useState<BiometricAvailability>({ supported: false, enrolled: false, label: 'sinh trắc học' });
   const [credentials, setCredentials] = useState<BiometricCredentials | null>(null);
+  const [faceEnrolled, setFaceEnrolled] = useState(false);
+  const [faceBusy, setFaceBusy] = useState(false);
+  const [faceScannerVisible, setFaceScannerVisible] = useState(false);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getBiometricAvailability(), getBiometricCredentials()]).then(([nextAvailability, nextCredentials]) => {
+    Promise.all([
+      getBiometricAvailability(),
+      getBiometricCredentials(),
+      session ? getFaceAuthStatus(session.accessToken).catch(() => ({ enrolled: false, faceEnrolledAt: null })) : Promise.resolve({ enrolled: false, faceEnrolledAt: null }),
+    ]).then(([nextAvailability, nextCredentials, faceStatus]) => {
       if (!active) return;
       setAvailability(nextAvailability);
       setCredentials(nextCredentials);
+      setFaceEnrolled(faceStatus.enrolled);
     });
     return () => { active = false; };
-  }, []);
+  }, [session]);
 
   useEffect(() => {
     if (ready && !session) router.replace('/');
   }, [ready, session]);
+
+  async function handleEnrollFaceFrame(photo: FaceImagePayload) {
+    if (!session) return;
+    await enrollFaceAuth(session.accessToken, photo);
+    setFaceEnrolled(true);
+    setFaceScannerVisible(false);
+    Alert.alert('Thành công', 'Đã lưu khuôn mặt. Lần sau bạn có thể bấm "Đăng nhập bằng khuôn mặt" ở màn hình đăng nhập.');
+  }
+
+  async function manageFaceLogin() {
+    if (!session || faceBusy) return;
+    if (!faceEnrolled) {
+      setFaceScannerVisible(true);
+      return;
+    }
+    Alert.alert('Đăng nhập bằng khuôn mặt đang bật', `Tài khoản ${session.user.email} đã đăng ký khuôn mặt.`, [
+      { text: 'Quét lại khuôn mặt', onPress: () => { setFaceScannerVisible(true); } },
+      {
+        text: 'Tắt đăng nhập khuôn mặt',
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setFaceBusy(true);
+            try {
+              await removeFaceAuth(session.accessToken);
+              setFaceEnrolled(false);
+              Alert.alert('Đã tắt', 'Đăng nhập bằng khuôn mặt đã được tắt.');
+            } catch (cause) {
+              Alert.alert('Lỗi', getFaceAuthErrorMessage(cause));
+            } finally {
+              setFaceBusy(false);
+            }
+          })();
+        },
+      },
+      { text: 'Đóng', style: 'cancel' },
+    ]);
+  }
 
   async function manageBiometricLogin() {
     if (!session) return;
@@ -102,8 +150,11 @@ export default function AccountScreen() {
         <View style={[styles.card, styles.section, { gap: 12 }]}>
           <View>
             <Text style={styles.sectionTitle}>Bảo mật</Text>
-            <Text style={styles.sectionDescription}>Đăng nhập nhanh bằng xác thực trên thiết bị.</Text>
+            <Text style={styles.sectionDescription}>Đăng nhập nhanh bằng khuôn mặt (camera) hoặc sinh trắc học thiết bị.</Text>
           </View>
+          <Pressable onPress={() => { void manageFaceLogin(); }} style={styles.biometricButton} disabled={faceBusy} accessibilityRole="button">
+            {faceBusy ? <ActivityIndicator color={theme.colors.primary} /> : <Text style={styles.biometricButtonText}>{faceEnrolled ? 'Quản lý đăng nhập khuôn mặt (Đã bật)' : 'Đăng ký khuôn mặt (Camera)'}</Text>}
+          </Pressable>
           <Pressable onPress={() => { void manageBiometricLogin(); }} style={styles.biometricButton} accessibilityRole="button">
             <Text style={styles.biometricButtonText}>{credentials?.email.toLowerCase() === session.user.email.toLowerCase() ? 'Tắt đăng nhập sinh trắc học' : `Thiết lập ${availability.label}`}</Text>
           </Pressable>
@@ -118,6 +169,13 @@ export default function AccountScreen() {
         else if (item === 'Lộ trình') router.push('/topics');
         else if (item === 'Ôn tập') router.push('/review');
       }} />
+      <FaceScannerModal
+        visible={faceScannerVisible}
+        title="Đăng ký khuôn mặt"
+        subtitle="Giữ mặt thẳng vào khung hình, hệ thống sẽ tự động quét và lưu"
+        onClose={() => setFaceScannerVisible(false)}
+        onScanFrame={handleEnrollFaceFrame}
+      />
     </SafeAreaView>
   );
 }

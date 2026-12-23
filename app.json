@@ -54,6 +54,12 @@
           "photosPermission": "K-Tutor cần quyền truy cập ảnh để bạn chọn đồ vật muốn học.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "K-Tutor cần quyền camera để tự động quét khuôn mặt đăng nhập."
+        }
       ]
     ],
     "experiments": {

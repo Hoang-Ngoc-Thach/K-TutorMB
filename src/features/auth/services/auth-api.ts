@@ -5,14 +5,16 @@ export async function request<T>(
   path: string,
   body?: unknown,
   token?: string,
+  method?: "GET" | "POST" | "DELETE",
 ): Promise<ApiEnvelope<T>> {
   const apiUrl = getApiBaseUrl();
   if (!apiUrl)
     throw new Error("Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env.");
+  const resolvedMethod = method ?? (body ? "POST" : "GET");
   let response: Response;
   try {
     response = await fetch(`${apiUrl}${path}`, {
-      method: body ? "POST" : "GET",
+      method: resolvedMethod,
       headers: {
         "Content-Type": "application/json",
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -36,6 +38,8 @@ export async function request<T>(
       throw new Error(
         "Email chưa được xác minh. Hãy xác minh email rồi đăng nhập.",
       );
+    if (text === "FACE_NOT_RECOGNIZED")
+      throw new Error("FACE_NOT_RECOGNIZED");
     if (response.status === 401)
       throw new Error("Email hoặc mật khẩu chưa đúng.");
     if (response.status === 409) throw new Error("Email này đã được đăng ký.");

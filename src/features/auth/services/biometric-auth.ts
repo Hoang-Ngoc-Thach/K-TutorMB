@@ -15,9 +15,9 @@ export async function getBiometricAvailability(): Promise<BiometricAvailability>
   if (Platform.OS === 'web') return { supported: false, enrolled: false, label: 'sinh trắc học' };
   try {
     const [hasHardware, enrolled, types] = await Promise.all([
-      LocalAuthentication.hasHardwareAsync(),
-      LocalAuthentication.isEnrolledAsync(),
-      LocalAuthentication.supportedAuthenticationTypesAsync(),
+      LocalAuthentication.hasHardwareAsync(), //Kiểm tra thiết bị có phần cứng hỗ trợ sinh trắc học không.
+      LocalAuthentication.isEnrolledAsync(), //Kiểm tra người dùng đã đăng ký vân tay chưa
+      LocalAuthentication.supportedAuthenticationTypesAsync(),//Kiểm tra thiết bị hỗ trợ những loại sinh trắc học nào.
     ]);
     const face = types.includes(LocalAuthentication.AuthenticationType.FACIAL_RECOGNITION);
     const fingerprint = types.includes(LocalAuthentication.AuthenticationType.FINGERPRINT);
@@ -30,6 +30,7 @@ export async function getBiometricAvailability(): Promise<BiometricAvailability>
 
 export async function getBiometricCredentials(): Promise<BiometricCredentials | null> {
   try {
+    //lấy dữ liệu lưu trong SecureStore bằng key BIOMETRIC_CREDENTIALS_KEY
     const stored = await SecureStore.getItemAsync(BIOMETRIC_CREDENTIALS_KEY);
     if (!stored) return null;
     const parsed: unknown = JSON.parse(stored);
