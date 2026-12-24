@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as Speech from 'expo-speech';
 
 // Mobile equivalent of the web useSpeak hook: reads Korean text with the device voice.
@@ -6,35 +6,49 @@ import * as Speech from 'expo-speech';
 const NO_VOICE_NOTICE = 'Thiết bị của bạn chưa có giọng đọc tiếng Hàn. Hãy cài thêm giọng Korean trong cài đặt giọng nói / văn bản thành giọng nói của điện thoại.';
 
 // Looking up voices is slow, so it is done once for the whole app.
-let koreanVoicePromise: Promise<boolean> | null = null;
+let koreanVoicePromise: Promise<Speech.Voice | null> | null = null;
 
-function hasKoreanVoice() {
+function getKoreanVoice() {
   if (!koreanVoicePromise) {
     koreanVoicePromise = Speech.getAvailableVoicesAsync()
-      .then((voices) => voices.some((voice) => voice.language?.toLowerCase().startsWith('ko')))
+      .then((voices) => {
+        const koreanVoices = voices.filter((voice) => {
+          const language = voice.language?.toLowerCase().replace(/_/g, '-');
+          return language === 'ko' || language?.startsWith('ko-');
+        });
+        return koreanVoices.find((voice) => voice.language?.toLowerCase().replace(/_/g, '-') === 'ko-kr' && voice.quality === Speech.VoiceQuality.Enhanced)
+          ?? koreanVoices.find((voice) => voice.language?.toLowerCase().replace(/_/g, '-') === 'ko-kr')
+          ?? koreanVoices[0]
+          ?? null;
+      })
       .catch(() => {
         koreanVoicePromise = null; // try again next time
-        return false;
+        return null;
       });
   }
   return koreanVoicePromise;
 }
 
 export function useSpeak() {
-  // Until the voices are known we assume a Korean voice exists, so the button works at once.
-  const [available, setAvailable] = useState(true);
+  const [available, setAvailable] = useState(false);
+  const speechRequestRef = useRef(0);
 
   useEffect(() => {
     let active = true;
-    hasKoreanVoice().then((result) => { if (active) setAvailable(result); });
+    getKoreanVoice().then((voice) => { if (active) setAvailable(Boolean(voice)); });
     return () => { active = false; };
   }, []);
 
   const speak = useCallback((text?: string | null) => {
-    if (!text || !available) return;
-    Speech.stop();
-    Speech.speak(text, { language: 'ko-KR', rate: 0.9 });
-  }, [available]);
+    if (!text) return;
+    const requestId = ++speechRequestRef.current;
+    void getKoreanVoice().then(async (voice) => {
+      if (!voice || requestId !== speechRequestRef.current) return;
+      await Speech.stop();
+      if (requestId !== speechRequestRef.current) return;
+      Speech.speak(text, { language: 'ko-KR', voice: voice.identifier, rate: 0.9 });
+    });
+  }, []);
 
   return { speak, available, noVoiceNotice: NO_VOICE_NOTICE };
 }
